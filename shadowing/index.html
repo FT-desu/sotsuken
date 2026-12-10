@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>毎日5分の接客シャドーイング</title>
+  <meta name="claude:search" content="接客英語を学ぶシャドーイング練習アプリ。レストラン、コンビニ、ホテル、アパレル店、道案内の5分野・21シーンの短い会話を聞き、声に出して真似し、発話を採点する。1日5分の学習時間リング、連続日数、苦手フレーズのふりかえりがある。英会話学習、音読、スピーキング練習ツール。">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -42,6 +43,8 @@
       <button id="todayBtn" class="primary big">▶ 今日のおすすめで始める</button>
 
       <h2>シーンを選ぶ</h2>
+      <div id="catTabs" class="cat-tabs" role="tablist"></div>
+      <p id="catInfo" class="cat-info"></p>
       <ul id="sceneList" class="scene-list"></ul>
 
       <details class="card howto">
@@ -49,10 +52,10 @@
         <ol>
           <li><b>聞く</b>：まず音声を聞いて、意味と場面をイメージする。</li>
           <li><b>シャドーイング</b>：音声に少し遅れて、影のように声に出して真似する。</li>
-          <li><b>リピート</b>：音声のあとに、1文まるごと自分で言ってみる。</li>
+          <li><b>リピート</b>：音声のあとに「話す」ボタンを押して、1文まるごと自分で言ってみる。</li>
           <li>慣れたら英文を隠して、耳だけを頼りに練習しよう。</li>
         </ol>
-        <p class="note">※ 発話チェックはブラウザの音声認識（Chrome / Edge / Safari 推奨）を使います。シャドーイング時はイヤホンの使用がおすすめです。</p>
+        <p class="note">※ 発話チェックは音声認識（Chrome / Edge 推奨）を使います。使えない環境では自己評価で記録できます。シャドーイング時はイヤホンの使用がおすすめです。</p>
       </details>
     </section>
 
@@ -95,6 +98,7 @@
       </div>
 
       <div id="status" class="status"></div>
+      <button id="speakBtn" class="primary big speak-btn" hidden>🎤 タップして話す</button>
 
       <div id="resultBox" class="card result" hidden>
         <div class="score-row">

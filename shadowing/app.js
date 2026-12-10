@@ -1,4 +1,6 @@
 // 毎日5分の接客シャドーイング（試作品）
+// 単体ファイルとして開いた場合はブラウザの音声合成・音声認識を使い、
+// Claude の Artifacts 上では tts（読み上げ）と dictation（音声入力）機能を使う。
 (() => {
   "use strict";
 
@@ -11,11 +13,13 @@
   function loadStore() {
     try {
       const s = JSON.parse(localStorage.getItem(STORE_KEY));
-      if (s && s.days) return Object.assign({ scenes: {} }, s);
-    } catch (e) { /* 破損時は初期化 */ }
-    return { days: {}, scenes: {} };
+      if (s && s.days) return Object.assign({ scenes: {}, cat: null }, s);
+    } catch (e) { /* 使えない・破損時は初期化 */ }
+    return { days: {}, scenes: {}, cat: null };
   }
-  function saveStore() { localStorage.setItem(STORE_KEY, JSON.stringify(store)); }
+  function saveStore() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* 保存不可の環境 */ }
+  }
   function dayKey(d = new Date()) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
@@ -33,122 +37,131 @@
     return n;
   }
 
-  // ---------- 画面切り替え ----------
-  const views = { home: $("homeView"), lesson: $("lessonView"), done: $("doneView") };
-  let current = "home";
-  function show(name) {
-    current = name;
-    Object.entries(views).forEach(([k, el]) => (el.hidden = k !== name));
-    $("backBtn").hidden = name === "home";
-    $("headerTimer").hidden = name !== "lesson";
-    if (name === "home") renderHome();
-    window.scrollTo(0, 0);
-  }
-
-  // ---------- ホーム ----------
-  function renderHome() {
-    const t = todaySec();
-    $("todayMin").textContent = fmt(Math.min(t, 5999));
-    $("ringFg").style.strokeDashoffset = 326.7 * (1 - Math.min(t / GOAL_SEC, 1));
-    $("todayMsg").textContent =
-      t >= GOAL_SEC ? "今日の目標達成！この調子で明日も続けよう。"
-      : t > 0 ? `あと ${fmt(GOAL_SEC - t)} で今日の目標達成です。`
-      : "まずは1シーン、5分だけやってみよう。";
-    $("streak").textContent = streakDays();
-
-    const row = $("weekRow");
-    row.innerHTML = "";
-    const wd = ["日", "月", "火", "水", "木", "金", "土"];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const s = store.days[dayKey(d)] || 0;
-      const cls = s >= GOAL_SEC ? "full" : s > 0 ? "part" : "";
-      row.insertAdjacentHTML("beforeend",
-        `<div class="day">${wd[d.getDay()]}<div class="dot ${cls} ${i === 0 ? "today" : ""}">${s >= GOAL_SEC ? "✓" : ""}</div></div>`);
-    }
-
-    const list = $("sceneList");
-    list.innerHTML = "";
-    SCENES.forEach((sc) => {
-      const info = store.scenes[sc.id];
-      const sub = info ? `前回 ${info.last} ／ 平均 ${info.avg}点` : "未学習";
-      const li = document.createElement("li");
-      li.innerHTML = `<button><span class="scene-icon">${sc.icon}</span>
-        <span class="scene-meta"><b>${sc.title}</b><small>${sc.lines.length}文 ・ ${sub}</small></span>
-        <span class="badge">${sc.level}</span></button>`;
-      li.querySelector("button").onclick = () => startLesson(sc);
-      list.appendChild(li);
-    });
-  }
-  // おすすめ：未学習 → 最後に学習した日が古い順
-  function recommendScene() {
-    return [...SCENES].sort((a, b) => {
-      const la = store.scenes[a.id]?.last || "", lb = store.scenes[b.id]?.last || "";
-      return la < lb ? -1 : la > lb ? 1 : 0;
-    })[0];
-  }
-
-  // ---------- 音声合成 ----------
-  const synth = window.speechSynthesis;
-  let voices = [];
-  function loadVoices() { voices = synth ? synth.getVoices().filter((v) => /^en[-_]/i.test(v.lang)) : []; }
+  // ======================================================
+  // 音声まわり（読み上げ・音声認識）
+  // ======================================================
+  const synth = window.speechSynthesis || null;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  const sp = { tts: null, dict: null, srBroken: false };
+  let browserVoices = [];
+  function loadVoices() { browserVoices = synth ? synth.getVoices().filter((v) => /^en[-_]/i.test(v.lang)) : []; }
   if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; }
-  function voiceFor(role) {
-    if (!voices.length) return null;
-    const us = voices.filter((v) => /en[-_]US/i.test(v.lang));
-    const pool = us.length ? us : voices;
-    // 店員とお客様で声を変える（可能なら）
+
+  // Artifacts 上の機能（無ければ null のまま）
+  if (window.claude && typeof window.claude.use === "function") {
+    window.claude.use("tts").then((t) => { if (t) sp.tts = t; }).catch(() => {});
+    window.claude.use("dictation").then((d) => { if (d) setupDictation(d); }).catch(() => {});
+  }
+
+  function browserVoiceFor(role) {
+    if (!browserVoices.length) return null;
+    const us = browserVoices.filter((v) => /en[-_]US/i.test(v.lang));
+    const pool = us.length ? us : browserVoices;
     return role === "guest" && pool.length > 1 ? pool[1] : pool[0];
   }
-  function speak(line, { onWord, onEnd } = {}) {
-    if (!synth) { onEnd && onEnd(); return; }
-    synth.cancel();
-    const u = new SpeechSynthesisUtterance(line.en);
-    u.lang = "en-US";
-    u.rate = parseFloat($("rateSel").value);
-    const v = voiceFor(line.role);
-    if (v) u.voice = v;
-    u.onboundary = (e) => { if (e.name === "word" && onWord) onWord(e.charIndex); };
+  const canBrowserSpeak = () => !!synth && browserVoices.length > 0;
+  const canListen = () => !!sp.dict || (!!SR && !sp.srBroken);
+
+  // 読み上げ。forceBrowser: 音声入力中に読み上げたいとき（Artifacts の tts は音声入力中は使えない）
+  function speak(line, { onWord, onEnd, forceBrowser } = {}) {
+    stopSpeaking();
     let ended = false;
-    const finish = () => { if (!ended) { ended = true; onWord && onWord(-1); onEnd && onEnd(); } };
-    u.onend = finish;
-    u.onerror = finish;
-    synth.speak(u);
+    const card = $("lineCard");
+    const finish = () => {
+      if (ended) return;
+      ended = true;
+      card.classList.remove("speaking");
+      onWord && onWord(-1);
+      onEnd && onEnd();
+    };
+    const rate = parseFloat($("rateSel").value);
+    if (sp.tts && !forceBrowser) {
+      card.classList.add("speaking");
+      sp.tts.speak(line.en, { voice: line.role === "guest" ? "airy" : "buttery", rate, language: "en" })
+        .then(finish, finish);
+      return;
+    }
+    if (synth) {
+      const u = new SpeechSynthesisUtterance(line.en);
+      u.lang = "en-US";
+      u.rate = rate;
+      const v = browserVoiceFor(line.role);
+      if (v) u.voice = v;
+      u.onboundary = (e) => { if (e.name === "word" && onWord) onWord(e.charIndex); };
+      u.onend = finish;
+      u.onerror = finish;
+      card.classList.add("speaking");
+      synth.speak(u);
+      return;
+    }
+    setStatus("この環境では音声を再生できません。英文を見ながら練習しよう。");
+    finish();
+  }
+  function stopSpeaking() {
+    if (sp.tts) { try { sp.tts.stop(); } catch (e) { /* noop */ } }
+    if (synth) synth.cancel();
   }
 
-  // ---------- 音声認識 ----------
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  // --- 音声認識：Artifacts の dictation ---
+  let dictJob = null; // { final, partial, onText, onDone, live }
+  function setupDictation(d) {
+    sp.dict = d;
+    const text = (j) => (j.final + " " + j.partial).trim();
+    d.onPartial(({ text: t }) => { if (dictJob) { dictJob.partial = t || ""; dictJob.onText(text(dictJob)); } });
+    d.onFinal(({ text: t }) => { if (dictJob) { dictJob.final += " " + (t || ""); dictJob.partial = ""; dictJob.onText(text(dictJob)); } });
+    d.onState(({ state }) => {
+      if (!dictJob) return;
+      if (state === "listening") dictJob.live = true;
+      else if (state === "idle" && dictJob.live) {
+        const j = dictJob; dictJob = null; j.onDone(text(j));
+      }
+    });
+  }
+  // --- 音声認識：ブラウザの SpeechRecognition ---
   let rec = null;
-  function startRecognition({ continuous, onText, onDone }) {
-    if (!SR) return false;
+
+  // 必ずクリック処理の中から（await を挟まずに）呼ぶこと
+  function startListening({ continuous, onText = () => {}, onDone }) {
+    if (sp.dict) {
+      dictJob = { final: "", partial: "", onText, onDone, live: false };
+      const job = dictJob;
+      sp.dict.start().catch((e) => {
+        const code = (e && (e.code || e.message)) || "";
+        if (dictJob === job) dictJob = null;
+        if (/not_granted/.test(code)) sp.dict = null; // 拒否されたら以後は自己評価
+        job.onDone(null);
+      });
+      return true;
+    }
+    if (!SR || sp.srBroken) return false;
     rec = new SR();
     rec.lang = "en-US";
     rec.interimResults = true;
     rec.continuous = continuous;
-    let finalText = "";
-    let interim = "";
+    let finalText = "", interim = "", failed = false;
     rec.onresult = (e) => {
       interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         if (e.results[i].isFinal) finalText += e.results[i][0].transcript + " ";
         else interim += e.results[i][0].transcript;
       }
-      onText && onText((finalText + interim).trim());
+      onText((finalText + interim).trim());
     };
     rec.onerror = (e) => {
-      if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-        setStatus("マイクが使用できません。自己評価で記録してください。");
-        $("selfBox").hidden = false;
-      }
+      if (/not-allowed|service-not-allowed|audio-capture/.test(e.error)) { sp.srBroken = true; failed = true; }
     };
-    rec.onend = () => { rec = null; onDone && onDone((finalText + interim).trim()); };
-    try { rec.start(); } catch (e) { return false; }
+    rec.onend = () => { rec = null; onDone(failed ? null : (finalText + interim).trim()); };
+    try { rec.start(); } catch (e) { rec = null; sp.srBroken = true; return false; }
     return true;
   }
-  function stopRecognition() { if (rec) { try { rec.stop(); } catch (e) { /* noop */ } } }
+  function stopListening() {
+    if (sp.dict && dictJob) sp.dict.stop().catch(() => {});
+    if (rec) { try { rec.stop(); } catch (e) { /* noop */ } }
+  }
 
-  // ---------- 採点 ----------
+  // ======================================================
+  // 採点
+  // ======================================================
   const ONES = ["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve",
     "thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen"];
   const TENS = ["","","twenty","thirty","forty","fifty","sixty","seventy","eighty","ninety"];
@@ -173,9 +186,8 @@
   // LCS でお手本のどの単語が言えたかを判定
   function compare(refText, saidText) {
     const refTokens = refText.split(/\s+/);
-    const refNorm = refTokens.map((t) => normWords(t));
     const ref = [], owner = [];
-    refNorm.forEach((ws, ti) => ws.forEach((w) => { ref.push(w); owner.push(ti); }));
+    refTokens.forEach((t, ti) => normWords(t).forEach((w) => { ref.push(w); owner.push(ti); }));
     const said = normWords(saidText);
     const n = ref.length, m = said.length;
     const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
@@ -189,22 +201,97 @@
       else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
       else j++;
     }
-    // 元の表記（トークン）単位で OK/NG を決める
-    const tokenOk = refTokens.map((_, ti) => {
-      const idx = owner.map((o, k) => (o === ti ? k : -1)).filter((k) => k >= 0);
-      return idx.length === 0 || idx.every((k) => hit[k]);
-    });
+    const tokenOk = refTokens.map((_, ti) => owner.every((o, k) => o !== ti || hit[k]));
     const score = n ? Math.round((hit.filter(Boolean).length / n) * 100) : 0;
     return { score, refTokens, tokenOk };
   }
 
-  // ---------- レッスン ----------
-  let scene = null, idx = 0, results = {}, sessionSec = 0, busy = false;
+  // ======================================================
+  // 画面
+  // ======================================================
+  const views = { home: $("homeView"), lesson: $("lessonView"), done: $("doneView") };
+  let current = "home";
+  function show(name) {
+    current = name;
+    Object.entries(views).forEach(([k, el]) => (el.hidden = k !== name));
+    $("backBtn").hidden = name === "home";
+    $("headerTimer").hidden = name !== "lesson";
+    if (name === "home") renderHome();
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- ホーム ----------
+  let catId = CATEGORIES.some((c) => c.id === store.cat) ? store.cat : CATEGORIES[0].id;
+
+  function renderHome() {
+    const t = todaySec();
+    $("todayMin").textContent = fmt(Math.min(t, 5999));
+    $("ringFg").style.strokeDashoffset = 326.7 * (1 - Math.min(t / GOAL_SEC, 1));
+    $("todayMsg").textContent =
+      t >= GOAL_SEC ? "今日の目標達成！この調子で明日も続けよう。"
+      : t > 0 ? `あと ${fmt(GOAL_SEC - t)} で今日の目標達成です。`
+      : "まずは1シーン、5分だけやってみよう。";
+    $("streak").textContent = streakDays();
+
+    const wd = ["日", "月", "火", "水", "木", "金", "土"];
+    $("weekRow").innerHTML = [6, 5, 4, 3, 2, 1, 0].map((i) => {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const s = store.days[dayKey(d)] || 0;
+      const cls = s >= GOAL_SEC ? "full" : s > 0 ? "part" : "";
+      return `<div class="day">${wd[d.getDay()]}<div class="dot ${cls} ${i === 0 ? "today" : ""}">${s >= GOAL_SEC ? "✓" : ""}</div></div>`;
+    }).join("");
+
+    renderCategories();
+  }
+
+  function renderCategories() {
+    const tabs = $("catTabs");
+    tabs.innerHTML = CATEGORIES.map((c) =>
+      `<button role="tab" data-cat="${c.id}" aria-selected="${c.id === catId}">${c.icon} ${escapeHtml(c.title)}</button>`).join("");
+    tabs.querySelectorAll("button").forEach((b) => {
+      b.onclick = () => { catId = b.dataset.cat; store.cat = catId; saveStore(); renderCategories(); };
+    });
+    const cat = CATEGORIES.find((c) => c.id === catId);
+    const doneCount = cat.scenes.filter((s) => store.scenes[s.id]).length;
+    $("catInfo").textContent = `${cat.scenes.length}シーン中 ${doneCount}シーン学習済み`;
+
+    const list = $("sceneList");
+    list.innerHTML = "";
+    cat.scenes.forEach((sc) => {
+      const full = SCENES.find((s) => s.id === sc.id);
+      const info = store.scenes[sc.id];
+      const sub = info ? `前回 ${info.last} ／ 平均 ${info.avg}点` : "未学習";
+      const li = document.createElement("li");
+      li.innerHTML = `<button><span class="scene-icon">${info ? "✅" : cat.icon}</span>
+        <span class="scene-meta"><b>${escapeHtml(sc.title)}</b><small>${sc.lines.length}文 ・ ${sub}</small></span>
+        <span class="badge">${sc.level}</span></button>`;
+      li.querySelector("button").onclick = () => startLesson(full);
+      list.appendChild(li);
+    });
+  }
+
+  // おすすめ：未学習 → 最後に学習した日が古い順（同じなら一覧の順）
+  function recommendScene() {
+    return [...SCENES].sort((a, b) => {
+      const la = store.scenes[a.id]?.last || "", lb = store.scenes[b.id]?.last || "";
+      return la < lb ? -1 : la > lb ? 1 : 0;
+    })[0];
+  }
+
+  // ======================================================
+  // レッスン
+  // ======================================================
+  let scene = null, idx = 0, results = {}, sessionSec = 0;
+  let mode = null;   // 実行中の操作: "listen" | "shadow" | "repeat" | "speak" | null
+  let run = 0;       // 古いコールバックを無視するための番号
+  let timer = 0;
 
   function startLesson(sc) {
     scene = sc; idx = 0; results = {}; sessionSec = 0;
     show("lesson");
-    $("sceneTitle").textContent = `${sc.icon} ${sc.title}`;
+    $("headerTimer").textContent = "0:00";
+    $("sceneTitle").textContent = `${sc.cat.icon} ${sc.cat.title}：${sc.title}`;
     renderLine();
   }
 
@@ -216,9 +303,8 @@
     const tag = $("roleTag");
     tag.textContent = line.role === "staff" ? "店員（あなた）" : "お客様";
     tag.className = `role-tag ${line.role}`;
-    const en = $("lineEn");
     let pos = 0;
-    en.innerHTML = line.en.split(" ").map((w) => {
+    $("lineEn").innerHTML = line.en.split(" ").map((w) => {
       const s = `<span class="w" data-i="${pos}">${escapeHtml(w)}</span>`;
       pos += w.length + 1;
       return s;
@@ -231,12 +317,11 @@
     setStatus("");
     $("prevBtn").disabled = idx === 0;
     $("nextBtn").textContent = idx === scene.lines.length - 1 ? "終了 ✓" : "次へ ▶";
-    if (results[idx] != null) showStoredResult();
+    if (results[idx] != null) { applyTextMode(true); setStatus(`この文のベスト：${results[idx]}点`); }
   }
   function applyTextMode(practiced) {
-    const mode = $("textSel").value;
-    const hide = mode === "hide" || (mode === "after" && !practiced);
-    $("lineEn").classList.toggle("masked", hide);
+    const m = $("textSel").value;
+    $("lineEn").classList.toggle("masked", m === "hide" || (m === "after" && !practiced));
     $("lineJa").hidden = !$("jaChk").checked;
   }
   function highlight(charIndex) {
@@ -250,93 +335,129 @@
     st.textContent = msg;
     st.classList.toggle("rec", recording);
   }
-  function setBusy(on, activeBtn) {
-    busy = on;
+  function setMode(m) {
+    mode = m;
+    const map = { listen: "listenBtn", shadow: "shadowBtn", repeat: "repeatBtn" };
     ["listenBtn", "shadowBtn", "repeatBtn"].forEach((id) => {
-      $(id).classList.toggle("active", on && id === activeBtn);
-      $(id).disabled = on && id !== activeBtn;
+      $(id).classList.toggle("active", map[m] === id);
+      $(id).disabled = !!m && map[m] !== id;
     });
+    const sb = $("speakBtn");
+    sb.classList.toggle("listening", m === "speak");
+    sb.textContent = m === "speak" ? "■ 話し終わったらタップ" : "🎤 タップして話す";
   }
   function cancelAll() {
-    if (synth) synth.cancel();
-    stopRecognition();
-    clearTimeout(cancelAll.t);
-    setBusy(false);
+    run++;
+    clearTimeout(timer);
+    stopSpeaking();
+    stopListening();
     highlight(-1);
+    $("lineCard").classList.remove("speaking");
+    $("speakBtn").hidden = true;
+    setMode(null);
   }
 
   // 1) 聞く
   $("listenBtn").onclick = () => {
-    if (busy) { cancelAll(); setStatus(""); return; }
-    const line = scene.lines[idx];
-    setBusy(true, "listenBtn");
+    if (mode) { cancelAll(); setStatus(""); return; }
+    const my = ++run;
+    setMode("listen");
     setStatus("再生中…");
-    speak(line, { onWord: highlight, onEnd: () => { setBusy(false); setStatus(""); } });
+    speak(scene.lines[idx], {
+      onWord: highlight,
+      onEnd: () => { if (my !== run) return; setMode(null); setStatus(""); },
+    });
   };
 
-  // 2) シャドーイング：音声と同時に録音
+  // 2) シャドーイング：音声と同時に話して録音
   $("shadowBtn").onclick = () => {
-    if (busy) { cancelAll(); setStatus(""); return; }
+    if (mode) { cancelAll(); setStatus(""); return; }
+    const my = ++run;
     const line = scene.lines[idx];
-    setBusy(true, "shadowBtn");
+    setMode("shadow");
     $("resultBox").hidden = true;
-    let heardText = "";
-    const ok = startRecognition({
+    $("selfBox").hidden = true;
+    // Artifacts の音声入力中は Claude の読み上げが使えないため、ブラウザの音声で再生する
+    const recordable = sp.dict ? canBrowserSpeak() : canListen();
+    let heard = "";
+    const recording = recordable && startListening({
       continuous: true,
-      onText: (t) => { heardText = t; },
-      onDone: (t) => finishAttempt(t || heardText),
+      onText: (t) => { heard = t; },
+      onDone: (t) => { if (my === run) finishAttempt(t === null ? null : t || heard); },
     });
-    setStatus(ok ? "音声に続いて声に出そう！" : "音声に続いて声に出そう（録音なし）", ok);
+    setStatus(recording ? "音声に続いて声に出そう！" : "音声に続いて声に出そう（採点なし）", recording);
     speak(line, {
+      forceBrowser: !!sp.dict && recording,
       onWord: highlight,
       onEnd: () => {
-        // 読み終わり後、少し余裕をもって録音を止める
-        cancelAll.t = setTimeout(() => {
-          if (ok) stopRecognition(); else finishAttempt(null);
+        if (my !== run) return;
+        // 読み終わったあと少し待ってから録音を止める
+        timer = setTimeout(() => {
+          if (my !== run) return;
+          if (recording) stopListening(); else finishAttempt(null);
         }, 1500);
       },
     });
   };
 
-  // 3) リピート：音声のあとに1文まるごと言う
+  // 3) リピート：お手本を聞いてから「話す」ボタンで1文言う
   $("repeatBtn").onclick = () => {
-    if (busy) { cancelAll(); setStatus(""); return; }
-    const line = scene.lines[idx];
-    setBusy(true, "repeatBtn");
+    if (mode) { cancelAll(); setStatus(""); return; }
+    const my = ++run;
+    setMode("repeat");
     $("resultBox").hidden = true;
+    $("selfBox").hidden = true;
     setStatus("まずはお手本を聞こう…");
-    speak(line, {
+    speak(scene.lines[idx], {
       onWord: highlight,
       onEnd: () => {
-        const ok = startRecognition({ continuous: false, onDone: (t) => finishAttempt(t) });
-        if (!ok) { finishAttempt(null); return; }
-        setStatus("どうぞ、言ってみよう！", true);
-        const limit = 4000 + line.en.split(" ").length * 600;
-        cancelAll.t = setTimeout(stopRecognition, limit);
+        if (my !== run) return;
+        setMode(null);
+        if (canListen()) {
+          $("speakBtn").hidden = false;
+          setStatus("「話す」をタップして、今の文を言ってみよう！");
+        } else {
+          finishAttempt(null);
+        }
       },
     });
   };
 
+  // 話すボタン（音声認識はクリックから直接開始する必要がある）
+  $("speakBtn").onclick = () => {
+    if (mode === "speak") { stopListening(); return; }
+    const my = ++run;
+    setMode("speak");
+    const ok = startListening({
+      continuous: false,
+      onDone: (t) => { if (my === run) finishAttempt(t); },
+    });
+    if (!ok) { finishAttempt(null); return; }
+    setStatus("どうぞ、言ってみよう！", true);
+    const limit = 5000 + scene.lines[idx].en.split(" ").length * 700;
+    timer = setTimeout(() => { if (my === run) stopListening(); }, limit);
+  };
+
   function finishAttempt(text) {
-    clearTimeout(cancelAll.t);
-    setBusy(false);
+    clearTimeout(timer);
+    run++;
+    setMode(null);
+    $("speakBtn").hidden = true;
     highlight(-1);
     applyTextMode(true);
-    if (text === null || !SR) {
-      setStatus("");
+    if (text === null) {
+      setStatus(canListen() ? "" : "この環境では音声認識が使えないため、自己評価で記録しよう。");
       $("selfBox").hidden = false;
       return;
     }
     if (!text) {
       setStatus("声が聞き取れませんでした。もう一度やってみよう。");
+      if (canListen()) $("speakBtn").hidden = false;
       return;
     }
     setStatus("");
     const r = compare(scene.lines[idx].en, text);
     results[idx] = Math.max(results[idx] || 0, r.score);
-    renderResult(r, text);
-  }
-  function renderResult(r, text) {
     $("resultBox").hidden = false;
     $("scoreVal").textContent = r.score;
     $("scoreMsg").textContent =
@@ -344,10 +465,6 @@
     $("heard").textContent = text;
     $("diff").innerHTML = r.refTokens
       .map((t, i) => `<span class="${r.tokenOk[i] ? "ok" : "ng"}">${escapeHtml(t)}</span>`).join(" ");
-  }
-  function showStoredResult() {
-    applyTextMode(true);
-    setStatus(`この文のベスト：${results[idx]}点`);
   }
 
   document.querySelectorAll(".self-btns button").forEach((b) => {
@@ -369,25 +486,21 @@
     cancelAll();
     const scores = Object.values(results);
     const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
-    if (avg != null) {
-      store.scenes[scene.id] = { last: dayKey(), avg };
-      saveStore();
-    }
+    if (avg != null) store.scenes[scene.id] = { last: dayKey(), avg };
+    saveStore();
     show("done");
-    $("doneScene").textContent = `${scene.icon} ${scene.title}（${scores.length}/${scene.lines.length}文を練習）`;
+    $("doneScene").textContent = `${scene.cat.icon} ${scene.cat.title}：${scene.title}（${scores.length}/${scene.lines.length}文を練習）`;
     $("doneAvg").textContent = avg ?? "--";
     $("doneTime").textContent = fmt(sessionSec);
     $("doneToday").textContent = fmt(todaySec());
     const left = GOAL_SEC - todaySec();
     $("doneMsg").textContent = left <= 0
-      ? "今日の5分を達成しました！🔥 連続 " + streakDays() + " 日"
+      ? `今日の5分を達成しました！🔥 連続 ${streakDays()} 日`
       : `今日の目標まであと ${fmt(left)}。もう1シーンやってみる？`;
 
     const weak = $("weakList");
     weak.innerHTML = "";
-    const weakLines = scene.lines
-      .map((l, i) => ({ l, s: results[i] }))
-      .filter((x) => x.s == null || x.s < 70);
+    const weakLines = scene.lines.map((l, i) => ({ l, s: results[i] })).filter((x) => x.s == null || x.s < 70);
     if (!weakLines.length) weak.innerHTML = "<li><div>苦手なフレーズはありません 👏</div></li>";
     weakLines.forEach(({ l, s }) => {
       const li = document.createElement("li");
@@ -411,14 +524,13 @@
 
   // ---------- その他 ----------
   function escapeHtml(s) {
-    return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
   $("backBtn").onclick = () => { cancelAll(); saveStore(); show("home"); };
   $("homeBtn").onclick = () => show("home");
   $("retryBtn").onclick = () => startLesson(scene);
   $("todayBtn").onclick = () => startLesson(recommendScene());
 
-  if (!synth) alert("このブラウザは音声合成に対応していません。Chrome / Edge / Safari でお試しください。");
   show("home");
 
   // テスト用に採点関数を公開
