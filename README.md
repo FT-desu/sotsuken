@@ -17,6 +17,9 @@ cd shadowing && python3 -m http.server 8000
 ### Claude の Artifacts で使う場合
 同じファイルを Artifacts としても公開しています。Artifacts 上ではブラウザのマイクが使えないため、Claude の読み上げ（tts）と音声入力（dictation）機能に切り替えて動きます（音声入力は Chromium 系ブラウザか Claude デスクトップアプリが必要）。どちらも使えない場合は自己評価で記録できます。
 
+### Discord から練習する
+毎日 Discord に「今日のシーン」を通知し、リンクからそのシーンを開けます。ピン留めした練習メニューから、通知がなくてもいつでも練習できます。設定手順は [DISCORD.md](DISCORD.md) を見てください。
+
 ### 主な機能
 | 機能 | 内容 |
 |---|---|
@@ -36,3 +39,7 @@ cd shadowing && python3 -m http.server 8000
 - `shadowing/style.css` … デザイン
 - `shadowing/app.js` … 動作（音声合成・音声認識・採点・記録）
 - `shadowing/data.js` … 会話データ（分野 `CATEGORIES` ごとにシーンを追加できます）
+- `tools/discord-notify.mjs` … Discord への通知・練習メニューの投稿
+- `.github/workflows/pages.yml` … アプリを GitHub Pages に公開
+- `.github/workflows/discord.yml` … 毎日の Discord 通知
+- `make_zip.sh` … 配布用 zip を作り直す

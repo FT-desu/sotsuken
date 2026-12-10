@@ -289,6 +289,10 @@
 
   function startLesson(sc) {
     scene = sc; idx = 0; results = {}; sessionSec = 0;
+    // リンクで共有・再訪できるように URL を #シーンID にする（#today は履歴に残さず置き換える）
+    const h = location.hash.slice(1);
+    if (h === "today") { try { history.replaceState(null, "", "#" + sc.id); } catch (e) { location.hash = sc.id; } }
+    else if (h !== sc.id) location.hash = sc.id;
     show("lesson");
     $("headerTimer").textContent = "0:00";
     $("sceneTitle").textContent = `${sc.cat.icon} ${sc.cat.title}：${sc.title}`;
@@ -526,12 +530,44 @@
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
-  $("backBtn").onclick = () => { cancelAll(); saveStore(); show("home"); };
-  $("homeBtn").onclick = () => show("home");
+  function goHome() {
+    cancelAll();
+    saveStore();
+    clearHash();
+    show("home");
+  }
+  function clearHash() {
+    try { history.replaceState(null, "", location.pathname + location.search); }
+    catch (e) { location.hash = "home"; }
+  }
+
+  // ---------- リンクからの起動（Discord の通知・メニューから開く） ----------
+  //   #<シーンID>   … そのシーンの練習を開く（例：#hotel-checkout）
+  //   #today        … 自分の記録から選んだ「今日のおすすめ」を開く
+  //   #cat-<分野ID> … ホームでその分野のタブを開く（例：#cat-hotel）
+  //   なし / #home  … ホーム
+  function route() {
+    const h = decodeURIComponent(location.hash.slice(1));
+    if (h === "today") { startLesson(recommendScene()); return; }
+    const sc = SCENES.find((s) => s.id === h);
+    if (sc) {
+      if (current === "home" || !scene || scene.id !== sc.id) { cancelAll(); startLesson(sc); }
+      return;
+    }
+    const cat = CATEGORIES.find((c) => "cat-" + c.id === h);
+    if (cat) { catId = cat.id; store.cat = catId; saveStore(); }
+    if (current !== "home" || cat) { cancelAll(); show("home"); }
+    if (cat) $("catTabs").scrollIntoView({ block: "start" });
+  }
+  window.addEventListener("hashchange", route);
+
+  $("backBtn").onclick = goHome;
+  $("homeBtn").onclick = goHome;
   $("retryBtn").onclick = () => startLesson(scene);
   $("todayBtn").onclick = () => startLesson(recommendScene());
 
   show("home");
+  route();
 
   // テスト用に採点関数を公開
   window.__shadowing = { compare };
