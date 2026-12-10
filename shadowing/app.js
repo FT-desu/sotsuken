@@ -672,7 +672,8 @@
       if (res.status === 404) {
         nStatus("まだ設定されていません（19:45 に送られます）。時刻を選んで保存してください。", "ok");
       } else {
-        const v = String((await res.json()).value || "").trim();
+        // 値は "HH:MM@保存ごとの印" の形。時刻の部分だけを使う
+        const v = String((await res.json()).value || "").split("@")[0].trim();
         if (v.toLowerCase() === "off") { $("nOn").checked = false; nStatus("現在：通知オフ", "ok"); }
         else { $("nOn").checked = true; $("nTime").value = v; nStatus(`現在：毎日 ${v} に通知`, "ok"); }
       }
@@ -688,17 +689,29 @@
     const time = $("nTime").value;
     const on = $("nOn").checked;
     if (on && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) { nStatus("時刻を選んでください。", "err"); return; }
-    const value = on ? time : "off";
+    // 保存のたびに印を付け替える。印が変わると、同じ日でも新しい時刻にもう一度送られる
+    const value = on ? `${time}@${Date.now().toString(36)}` : "off";
     nBusy(true); nStatus("保存中…");
     try {
       const body = { name: NOTIFY_VAR, value };
       const res = await gh(f.repo, f.token, `/actions/variables/${NOTIFY_VAR}`, { method: "PATCH", body, allow404: true });
       if (res.status === 404) await gh(f.repo, f.token, "/actions/variables", { method: "POST", body });
       admin.time = time; admin.on = on; saveAdmin(admin);
-      nStatus(on ? `保存しました。毎日 ${time} ごろに通知します。` : "保存しました。通知はオフです。", "ok");
+      nStatus(on ? `保存しました。${whenNext(time)}` : "保存しました。通知はオフです。", "ok");
     } catch (e) { nStatus(e.message, "err"); }
     nBusy(false);
   };
+
+  // 保存した時刻に今日もう一度届くか、明日からかを説明する（判定は tools/notify-due.mjs と同じ：設定時刻から2時間以内）
+  function whenNext(time) {
+    const jst = new Date(Date.now() + 9 * 3600e3);
+    const nowMin = jst.getUTCHours() * 60 + jst.getUTCMinutes();
+    const [h, m] = time.split(":").map(Number);
+    const late = nowMin - (h * 60 + m);
+    if (late < 0) return `今日の ${time} ごろに届きます（以後も毎日 ${time} ごろ）。`;
+    if (late < 120) return `${time} を過ぎているので、5分ほどで届きます（以後は毎日 ${time} ごろ）。`;
+    return `今日の ${time} は過ぎているので、明日から毎日 ${time} ごろに届きます。`;
+  }
 
   $("nTest").onclick = async () => {
     let f;
