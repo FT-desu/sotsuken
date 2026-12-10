@@ -13,9 +13,9 @@
   function loadStore() {
     try {
       const s = JSON.parse(localStorage.getItem(STORE_KEY));
-      if (s && s.days) return Object.assign({ scenes: {}, cat: null }, s);
+      if (s && s.days) return Object.assign({ scenes: {}, cat: null, phrases: {} }, s);
     } catch (e) { /* 使えない・破損時は初期化 */ }
-    return { days: {}, scenes: {}, cat: null };
+    return { days: {}, scenes: {}, cat: null, phrases: {} };
   }
   function saveStore() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* 保存不可の環境 */ }
@@ -298,7 +298,7 @@
   // ======================================================
   // 画面
   // ======================================================
-  const views = { home: $("homeView"), lesson: $("lessonView"), done: $("doneView") };
+  const views = { home: $("homeView"), lesson: $("lessonView"), done: $("doneView"), phrases: $("phrasesView") };
   let current = "home";
   function show(name) {
     current = name;
@@ -306,6 +306,7 @@
     $("backBtn").hidden = name === "home";
     $("headerTimer").hidden = name !== "lesson";
     if (name === "home") renderHome();
+    if (name === "phrases") renderBook();
     window.scrollTo(0, 0);
   }
 
@@ -313,6 +314,10 @@
   let catId = CATEGORIES.some((c) => c.id === store.cat) ? store.cat : CATEGORIES[0].id;
 
   function renderHome() {
+    const got = PHRASES.filter((p) => store.phrases[p.id]).length;
+    $("phraseEntryInfo").textContent = got
+      ? `${got} / ${PHRASES.length} フレーズ獲得`
+      : `接客で何度も使う ${PHRASES.length} の表現を集めよう`;
     const t = todaySec();
     $("todayMin").textContent = fmt(Math.min(t, 5999));
     $("ringFg").style.strokeDashoffset = 326.7 * (1 - Math.min(t / GOAL_SEC, 1));
@@ -406,6 +411,7 @@
     applyTextMode(false);
     $("resultBox").hidden = true;
     $("selfBox").hidden = true;
+    $("newPhrase").hidden = true;
     document.querySelectorAll(".self-btns button").forEach((b) => b.classList.remove("chosen"));
     setStatus("");
     $("prevBtn").disabled = idx === 0;
@@ -576,11 +582,18 @@
     $("heard").textContent = text;
     $("diff").innerHTML = r.refTokens
       .map((t, i) => `<span class="${r.tokenOk[i] ? "ok" : "ng"}">${escapeHtml(t)}</span>`).join(" ");
+    showCollected(collectFromLine(scene.lines[idx].en, r.score));
+  }
+  function showCollected(list) {
+    const el = $("newPhrase");
+    el.hidden = !list.length;
+    el.textContent = list.length ? `📖 フレーズ図鑑に登録：${list.map((p) => p.en).join(" ／ ")}` : "";
   }
 
   document.querySelectorAll(".self-btns button").forEach((b) => {
     b.onclick = () => {
       results[idx] = Math.max(results[idx] || 0, +b.dataset.self);
+      showCollected(collectFromLine(scene.lines[idx].en, +b.dataset.self));
       document.querySelectorAll(".self-btns button").forEach((x) => x.classList.toggle("chosen", x === b));
     };
   });
@@ -621,14 +634,154 @@
     });
   }
 
+  // ======================================================
+  // よく使うフレーズ図鑑
+  // ======================================================
+  const PASS = 70; // 獲得に必要な点数
+
+  // シーンの英文に含まれるフレーズ（大文字小文字・’ の違いは無視）
+  const lower = (t) => t.toLowerCase().replace(/[’‘]/g, "'");
+  const phrasesIn = (en) => PHRASES.filter((p) => p.keys.some((k) => lower(en).includes(k)));
+  const scenesOf = (p) => SCENES.filter((sc) => sc.lines.some((l) => p.keys.some((k) => lower(l.en).includes(k))));
+
+  function collect(p, score) {
+    const old = store.phrases[p.id];
+    if (score < PASS) return false;
+    store.phrases[p.id] = { at: old ? old.at : dayKey(), best: Math.max(score, old ? old.best : 0) };
+    saveStore();
+    return !old; // 今回はじめて獲得したか
+  }
+  function collectFromLine(en, score) {
+    return phrasesIn(en).filter((p) => collect(p, score));
+  }
+
+  let bookFilter = "all";
+  function renderBook() {
+    const got = PHRASES.filter((p) => store.phrases[p.id]).length;
+    $("bookGot").textContent = got;
+    $("bookAll").textContent = PHRASES.length;
+    $("bookBar").style.width = `${(got / PHRASES.length) * 100}%`;
+    const q = lower($("bookSearch").value.trim());
+    let shown = 0;
+    $("bookList").innerHTML = PHRASE_GROUPS.map((g) => {
+      const all = PHRASES.filter((p) => p.group === g.id);
+      const list = all.filter((p) => {
+        const has = !!store.phrases[p.id];
+        if (bookFilter === "got" && !has) return false;
+        if (bookFilter === "todo" && has) return false;
+        return !q || [p.en, p.say, p.ja, p.note].some((t) => lower(t).includes(q));
+      });
+      shown += list.length;
+      if (!list.length) return "";
+      const gotN = all.filter((p) => store.phrases[p.id]).length;
+      return `<section class="book-group"><h2>${g.icon} ${escapeHtml(g.title)}<small>${gotN} / ${all.length}</small></h2>${list.map(phraseCard).join("")}</section>`;
+    }).join("");
+    $("bookEmpty").hidden = shown > 0;
+  }
+  function phraseCard(p) {
+    const rec = store.phrases[p.id];
+    const scenes = scenesOf(p).slice(0, 3)
+      .map((sc) => `<a href="#${sc.id}">${sc.cat.icon} ${escapeHtml(sc.title)}</a>`).join("");
+    const sayBtn = canListen()
+      ? `<button data-act="say">🎤 言ってみる</button>`
+      : `<button data-act="self">✓ 言えた</button>`;
+    return `<article class="card phrase ${rec ? "got" : ""}" data-id="${p.id}">
+      <span class="stamp" aria-label="${rec ? "獲得済み" : "未獲得"}">${rec ? "★" : "？"}</span>
+      <p class="ph-en">${escapeHtml(p.en)}</p>
+      ${p.say !== p.en ? `<p class="ph-say">${escapeHtml(p.say)}</p>` : ""}
+      <p class="ph-ja">${escapeHtml(p.ja)}</p>
+      <p class="ph-note">💡 ${escapeHtml(p.note)}</p>
+      <div class="ph-btns"><button data-act="listen">🔊 聞く</button>${sayBtn}</div>
+      <p class="ph-out" role="status">${rec ? `獲得：${rec.at}（ベスト ${rec.best}点）` : ""}</p>
+      <p class="ph-scenes">出てくるシーン：${scenes}</p>
+    </article>`;
+  }
+
+  $("phraseEntry").onclick = () => { location.hash = "phrases"; };
+  $("bookSearch").oninput = renderBook;
+  document.querySelectorAll(".book-filter button").forEach((b) => {
+    b.onclick = () => {
+      bookFilter = b.dataset.f;
+      document.querySelectorAll(".book-filter button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      renderBook();
+    };
+  });
+
+  // カード上のボタン（聞く・言ってみる・言えた）
+  $("bookList").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-act]");
+    if (!btn) return;
+    const card = btn.closest(".phrase");
+    const p = PHRASES.find((x) => x.id === card.dataset.id);
+    const out = card.querySelector(".ph-out");
+    const act = btn.dataset.act;
+
+    // 練習中のボタンをもう一度押したら止める
+    if (btn.classList.contains("on")) { if (act === "say") stopListening(); else cancelAll(); return; }
+    cancelAll();
+    document.querySelectorAll(".ph-btns button.on").forEach((x) => x.classList.remove("on"));
+    const my = run;
+
+    if (act === "listen") {
+      btn.classList.add("on");
+      speak({ en: p.say, role: "staff" }, { onEnd: () => { if (my === run) btn.classList.remove("on"); } });
+      return;
+    }
+    if (act === "self") {
+      const first = collect(p, 100);
+      renderBook();
+      if (first) flashCard(p.id, "📖 図鑑に登録しました！");
+      return;
+    }
+    // 言ってみる
+    btn.classList.add("on");
+    btn.textContent = "■ 話し終わったらタップ";
+    const done = () => { btn.classList.remove("on"); btn.textContent = "🎤 言ってみる"; };
+    const limit = 6000 + p.say.split(" ").length * 800;
+    const ok = startListening({
+      continuous: false,
+      onReady: () => {
+        if (my !== run) return;
+        out.textContent = "どうぞ、言ってみよう！";
+        clearTimeout(timer);
+        timer = setTimeout(() => { if (my === run) stopListening(); }, limit);
+      },
+      onText: (t) => { if (my === run) out.textContent = "🎤 " + t; },
+      keepAlive: (heard) => my === run && !heard,
+      onDone: (t) => {
+        if (my !== run) return;
+        clearTimeout(timer);
+        done();
+        if (t === null) { out.textContent = "マイクが使えませんでした。"; return; }
+        if (!t) { out.textContent = "声が聞き取れませんでした。もう一度やってみよう。"; return; }
+        const r = compare(p.say, t);
+        const first = collect(p, r.score);
+        const diff = r.refTokens.map((w, i) => `<span class="${r.tokenOk[i] ? "ok" : "ng"}">${escapeHtml(w)}</span>`).join(" ");
+        const msg = r.score >= PASS ? (first ? "📖 図鑑に登録しました！" : "いい感じ！") : `あと少し！（${PASS}点で獲得）`;
+        if (first) { renderBook(); flashCard(p.id, `${r.score}点 ${msg}`, diff); return; }
+        out.innerHTML = `<b>${r.score}点</b> ${escapeHtml(msg)}<br>${diff}`;
+      },
+    });
+    if (!ok) { done(); out.textContent = "この環境では音声認識が使えません。"; return; }
+    out.textContent = "マイクの準備中…";
+    timer = setTimeout(() => { if (my === run) stopListening(); }, limit + 4000);
+  });
+  // 再描画したカードにメッセージを出す
+  function flashCard(id, msg, diffHtml = "") {
+    const card = document.querySelector(`.phrase[data-id="${id}"]`);
+    if (!card) return;
+    card.querySelector(".ph-out").innerHTML = `<b>${escapeHtml(msg)}</b>${diffHtml ? "<br>" + diffHtml : ""}`;
+    card.scrollIntoView({ block: "nearest" });
+  }
+
   // ---------- 学習時間の計測（レッスン画面を開いている間） ----------
   setInterval(() => {
-    if (current !== "lesson" || document.visibilityState !== "visible") return;
+    if ((current !== "lesson" && current !== "phrases") || document.visibilityState !== "visible") return;
     sessionSec++;
     const k = dayKey();
     store.days[k] = (store.days[k] || 0) + 1;
     if (sessionSec % 5 === 0) saveStore();
-    $("headerTimer").textContent = fmt(sessionSec);
+    if (current === "lesson") $("headerTimer").textContent = fmt(sessionSec);
     if (store.days[k] === GOAL_SEC) setStatus("🎉 今日の5分を達成！");
   }, 1000);
   window.addEventListener("pagehide", saveStore);
@@ -786,6 +939,7 @@
   function route() {
     const h = decodeURIComponent(location.hash.slice(1));
     if (h === "today") { startLesson(recommendScene()); return; }
+    if (h === "phrases") { if (current !== "phrases") { cancelAll(); show("phrases"); } return; }
     const sc = SCENES.find((s) => s.id === h);
     if (sc) {
       if (current === "home" || !scene || scene.id !== sc.id) { cancelAll(); startLesson(sc); }

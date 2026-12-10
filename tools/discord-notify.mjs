@@ -83,7 +83,7 @@ function menuPayload() {
     content: [
       "📌 **接客シャドーイング：練習メニュー**",
       "通知が来ていなくても、ここからいつでも練習を始められます。",
-      `▶ **[今日のおすすめで始める](${link("today")})** ・ 📚 [アプリのホーム](${appUrl})`,
+      `▶ **[今日のおすすめで始める](${link("today")})** ・ 📖 [よく使うフレーズ図鑑](${link("phrases")}) ・ 📚 [アプリのホーム](${appUrl})`,
     ].join("\n"),
     embeds: CATEGORIES.map((c) => ({
       color: COLOR,

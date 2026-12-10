@@ -145,6 +145,7 @@ cron-job.org（5分おき）──▶ GitHub Actions「Discord 通知」(mode=au
 |---|---|
 | `…/sotsuken/` | ホーム |
 | `…/sotsuken/#today` | 自分の学習記録から選んだ「今日のおすすめ」 |
+| `…/sotsuken/#phrases` | よく使うフレーズ図鑑 |
 | `…/sotsuken/#hotel-checkout` | そのシーン（ID は `shadowing/data.js` の `id`） |
 | `…/sotsuken/#cat-hotel` | ホームのその分野のタブ |
 

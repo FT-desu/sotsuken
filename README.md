@@ -31,6 +31,7 @@ cd shadowing && python3 -m http.server 8000
 | 練習設定 | 速度3段階、英文の表示／非表示／練習後に表示、和訳の切り替え |
 | 1日5分の習慣化 | 学習時間の計測、今日の達成リング、連続日数、1週間の記録 |
 | 通知の時刻設定 | Discord に「今日のシーン」を送る時刻とオン／オフをアプリから変更（管理者用） |
+| よく使うフレーズ図鑑 | 35の定番フレーズを7つの場面別に掲載。🎤で言って70点以上、またはシーンの練習で同じフレーズを70点以上で言えると獲得。検索・絞り込み・出てくるシーンへのリンクつき（`#phrases` で直接開ける） |
 | ふりかえり | シーン終了時に平均スコアと苦手フレーズ（70点未満）を表示 |
 
 音声認識が使えない環境では、自己評価（◎／○／△）で記録できます。学習記録はブラウザの localStorage に保存されます。
@@ -40,6 +41,7 @@ cd shadowing && python3 -m http.server 8000
 - `shadowing/style.css` … デザイン
 - `shadowing/app.js` … 動作（音声合成・音声認識・採点・記録）
 - `shadowing/data.js` … 会話データ（分野 `CATEGORIES` ごとにシーンを追加できます）
+- `shadowing/phrases.js` … フレーズ図鑑のデータ（`keys` の語句を含むシーンが「出てくるシーン」になります）
 - `tools/discord-notify.mjs` … Discord への通知・練習メニューの投稿
 - `tools/notify-due.mjs` … 設定した通知時刻になったかの判定
 - `.github/workflows/pages.yml` … アプリを GitHub Pages に公開
