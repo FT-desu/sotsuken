@@ -60,6 +60,28 @@ const CATEGORIES = [
           { role: "staff", en: "Is that for here or to go?", ja: "店内でお召し上がりですか、お持ち帰りですか？" },
           { role: "staff", en: "Please wait at the counter over there.", ja: "あちらのカウンターでお待ちください。" }
         ]
+      },
+      {
+        id: "restaurant-recommend", title: "料理の説明・おすすめ", level: "中級",
+        lines: [
+          { role: "guest", en: "What do you recommend?", ja: "おすすめは何ですか？" },
+          { role: "staff", en: "Our most popular dish is the tempura set.", ja: "一番人気は天ぷらセットです。" },
+          { role: "staff", en: "It comes with rice, miso soup, and pickles.", ja: "ご飯、みそ汁、漬物が付いています。" },
+          { role: "guest", en: "Is it spicy?", ja: "辛いですか？" },
+          { role: "staff", en: "No, it's not spicy at all.", ja: "いいえ、まったく辛くありません。" },
+          { role: "staff", en: "You can dip it in this sauce or sprinkle a little salt.", ja: "こちらのつゆにつけるか、塩を少しつけてお召し上がりください。" }
+        ]
+      },
+      {
+        id: "restaurant-closing", title: "ラストオーダー・閉店のご案内", level: "中級",
+        lines: [
+          { role: "staff", en: "Excuse me, it's almost last order.", ja: "失礼いたします、まもなくラストオーダーです。" },
+          { role: "staff", en: "Would you like to order anything else?", ja: "ほかにご注文はございますか？" },
+          { role: "guest", en: "Can we have one more beer?", ja: "ビールをもう1杯いただけますか？" },
+          { role: "staff", en: "Certainly. I'll bring it right away.", ja: "かしこまりました。すぐにお持ちします。" },
+          { role: "staff", en: "I'm sorry, but we close in fifteen minutes.", ja: "申し訳ございませんが、あと15分で閉店です。" },
+          { role: "staff", en: "Thank you for coming. Have a good night.", ja: "ご来店ありがとうございました。良い夜をお過ごしください。" }
+        ]
       }
     ]
   },
@@ -109,6 +131,28 @@ const CATEGORIES = [
           { role: "staff", en: "Here is your change and receipt.", ja: "お釣りとレシートです。" },
           { role: "guest", en: "Can I have chopsticks?", ja: "お箸をもらえますか？" },
           { role: "staff", en: "Sure. How many would you like?", ja: "かしこまりました。おいくつお付けしますか？" }
+        ]
+      },
+      {
+        id: "convenience-hotsnack", title: "ホットスナックの注文", level: "初級",
+        lines: [
+          { role: "guest", en: "Can I have one fried chicken, please?", ja: "フライドチキンを1つください。" },
+          { role: "staff", en: "Sure. Regular or spicy?", ja: "かしこまりました。普通と辛いの、どちらになさいますか？" },
+          { role: "guest", en: "Spicy, please.", ja: "辛いのでお願いします。" },
+          { role: "staff", en: "It's hot, so please be careful.", ja: "熱いのでお気をつけください。" },
+          { role: "staff", en: "I'm sorry, it will take about five minutes to cook.", ja: "申し訳ございません、揚がるまで5分ほどかかります。" },
+          { role: "staff", en: "Would you like to wait?", ja: "お待ちになりますか？" }
+        ]
+      },
+      {
+        id: "convenience-lost", title: "落とし物・トイレの利用", level: "初級",
+        lines: [
+          { role: "guest", en: "Can I use the restroom?", ja: "トイレを使ってもいいですか？" },
+          { role: "staff", en: "Yes, it's in the back on the left.", ja: "はい、奥の左側にございます。" },
+          { role: "guest", en: "I think I left my wallet here.", ja: "ここに財布を忘れたと思うのですが。" },
+          { role: "staff", en: "What color is it?", ja: "何色ですか？" },
+          { role: "staff", en: "Is this yours? Please check inside.", ja: "こちらでしょうか？中身をご確認ください。" },
+          { role: "staff", en: "I'm sorry, we haven't found it. You can ask at the police box.", ja: "申し訳ございません、見つかっていません。交番でお尋ねいただけます。" }
         ]
       }
     ]
@@ -160,6 +204,28 @@ const CATEGORIES = [
           { role: "staff", en: "Yes, of course. Dinner is served in your room at six.", ja: "はい、もちろんです。夕食は6時にお部屋にお持ちします。" },
           { role: "staff", en: "We'll lay out your futon while you're at dinner.", ja: "お食事中にお布団をご用意いたします。" }
         ]
+      },
+      {
+        id: "hotel-phone", title: "予約の電話・空室確認", level: "上級",
+        lines: [
+          { role: "staff", en: "Thank you for calling Sakura Hotel. How may I help you?", ja: "お電話ありがとうございます、さくらホテルでございます。" },
+          { role: "guest", en: "Do you have a room for two people tomorrow night?", ja: "明日の夜、2人で泊まれる部屋はありますか？" },
+          { role: "staff", en: "Let me check. We have a twin room available.", ja: "お調べします。ツインルームが空いております。" },
+          { role: "staff", en: "It's fifteen thousand yen per night, including breakfast.", ja: "朝食付きで1泊1万5千円です。" },
+          { role: "staff", en: "May I have your name and phone number?", ja: "お名前とお電話番号をお伺いできますか？" },
+          { role: "staff", en: "Your reservation is confirmed. We look forward to seeing you.", ja: "ご予約を承りました。お待ちしております。" }
+        ]
+      },
+      {
+        id: "hotel-sightseeing", title: "周辺の観光案内", level: "中級",
+        lines: [
+          { role: "guest", en: "Are there any good places to visit nearby?", ja: "近くにおすすめの観光地はありますか？" },
+          { role: "staff", en: "The old temple is about ten minutes from here.", ja: "古いお寺がここから10分ほどのところにあります。" },
+          { role: "staff", en: "It's beautiful in the evening when it's lit up.", ja: "夕方はライトアップされてとてもきれいです。" },
+          { role: "guest", en: "Is there a good place to eat around here?", ja: "この辺りにおいしいお店はありますか？" },
+          { role: "staff", en: "Here is a map with some restaurants we recommend.", ja: "おすすめのお店をのせた地図です。" },
+          { role: "staff", en: "Shall I make a reservation for you?", ja: "ご予約をお取りしましょうか？" }
+        ]
       }
     ]
   },
@@ -210,6 +276,28 @@ const CATEGORIES = [
           { role: "staff", en: "For tax free, I need to see your passport.", ja: "免税にはパスポートの確認が必要です。" },
           { role: "staff", en: "Please don't open this bag until you leave Japan.", ja: "出国まではこの袋を開けないでください。" }
         ]
+      },
+      {
+        id: "shop-stock", title: "在庫切れ・取り寄せ", level: "上級",
+        lines: [
+          { role: "guest", en: "Do you have this in black?", ja: "これの黒はありますか？" },
+          { role: "staff", en: "I'm sorry, black is out of stock right now.", ja: "申し訳ございません、黒はただいま在庫切れです。" },
+          { role: "staff", en: "We can order it for you. It will arrive in a week.", ja: "お取り寄せできます。1週間ほどで届きます。" },
+          { role: "staff", en: "Another store nearby might have it.", ja: "近くの別の店舗にあるかもしれません。" },
+          { role: "staff", en: "Would you like me to call and check?", ja: "お電話で確認しましょうか？" },
+          { role: "staff", en: "They have one. They'll hold it for you until tomorrow.", ja: "1点ございました。明日までお取り置きいたします。" }
+        ]
+      },
+      {
+        id: "shop-sale", title: "値段・セールのご案内", level: "初級",
+        lines: [
+          { role: "guest", en: "How much is this?", ja: "これはいくらですか？" },
+          { role: "staff", en: "It's four thousand yen, including tax.", ja: "税込みで4,000円です。" },
+          { role: "staff", en: "Everything on this shelf is thirty percent off.", ja: "この棚の商品はすべて3割引きです。" },
+          { role: "staff", en: "If you buy two, you get one more for free.", ja: "2点お買い上げで、もう1点無料になります。" },
+          { role: "guest", en: "Is this the final price?", ja: "これが最終的な値段ですか？" },
+          { role: "staff", en: "Yes, the discount is already included.", ja: "はい、割引はすでに含まれています。" }
+        ]
       }
     ]
   },
@@ -258,6 +346,28 @@ const CATEGORIES = [
           { role: "staff", en: "Yes, it leaves every thirty minutes from stop five.", ja: "はい、5番乗り場から30分おきに出ています。" },
           { role: "staff", en: "It takes about an hour to the airport.", ja: "空港まで1時間ほどかかります。" },
           { role: "staff", en: "Please pay when you get off the bus.", ja: "運賃はバスを降りるときにお支払いください。" }
+        ]
+      },
+      {
+        id: "directions-help", title: "困っている人に声をかける", level: "初級",
+        lines: [
+          { role: "staff", en: "Excuse me, can I help you?", ja: "すみません、何かお困りですか？" },
+          { role: "guest", en: "Yes, I'm looking for this hotel.", ja: "はい、このホテルを探しています。" },
+          { role: "staff", en: "Let me see the map.", ja: "地図を見せてください。" },
+          { role: "staff", en: "It's a little far from here. You should take a taxi.", ja: "ここから少し遠いです。タクシーに乗るのがいいですよ。" },
+          { role: "staff", en: "Shall I write the address in Japanese for the driver?", ja: "運転手さん用に住所を日本語で書きましょうか？" },
+          { role: "staff", en: "You're welcome. Have a nice trip!", ja: "どういたしまして。良い旅を！" }
+        ]
+      },
+      {
+        id: "directions-delay", title: "電車の遅延・運休のご案内", level: "上級",
+        lines: [
+          { role: "guest", en: "Is the train delayed?", ja: "電車は遅れていますか？" },
+          { role: "staff", en: "Yes, the trains are stopped because of an accident.", ja: "はい、事故のため電車が止まっています。" },
+          { role: "staff", en: "We don't know when they will start again.", ja: "運転再開の見込みはまだわかりません。" },
+          { role: "staff", en: "You can take the subway from the next station.", ja: "隣の駅から地下鉄をご利用いただけます。" },
+          { role: "staff", en: "Please show this ticket at the subway gate.", ja: "地下鉄の改札でこの切符をお見せください。" },
+          { role: "staff", en: "We apologize for the inconvenience.", ja: "ご迷惑をおかけして申し訳ございません。" }
         ]
       }
     ]
