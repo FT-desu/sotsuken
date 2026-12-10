@@ -526,6 +526,123 @@
   }, 1000);
   window.addEventListener("pagehide", saveStore);
 
+  // ======================================================
+  // Discord 通知の時刻設定（GitHub のリポジトリ変数 NOTIFY_TIME を書き換える）
+  // ======================================================
+  const ADMIN_KEY = "shadowing-proto-admin";
+  const DEFAULT_REPO = "FT-desu/sotsuken";
+  const NOTIFY_VAR = "NOTIFY_TIME";
+  const NOTIFY_WORKFLOW = "discord.yml";
+
+  function loadAdmin() {
+    try { return JSON.parse(localStorage.getItem(ADMIN_KEY)) || {}; } catch (e) { return {}; }
+  }
+  function saveAdmin(a) {
+    try { localStorage.setItem(ADMIN_KEY, JSON.stringify(a)); } catch (e) { /* 保存不可 */ }
+  }
+  // GitHub Pages（<user>.github.io/<repo>/）で開いていればそこからリポジトリを推定
+  function guessRepo() {
+    const m = location.hostname.match(/^([\w-]+)\.github\.io$/);
+    const seg = location.pathname.split("/").filter(Boolean)[0];
+    return m && seg ? `${m[1]}/${seg}` : DEFAULT_REPO;
+  }
+  const admin = loadAdmin();
+  $("nRepo").value = admin.repo || guessRepo();
+  if (admin.token) { $("nToken").value = admin.token; $("nRemember").checked = true; }
+  if (admin.time) $("nTime").value = admin.time;
+  if (admin.on === false) $("nOn").checked = false;
+
+  function nStatus(msg, kind = "") {
+    const el = $("nStatus");
+    el.textContent = msg;
+    el.className = "n-status " + kind;
+  }
+  function nBusy(on) { ["nLoad", "nSave", "nTest"].forEach((id) => ($(id).disabled = on)); }
+
+  function readForm() {
+    const repo = $("nRepo").value.trim();
+    const token = $("nToken").value.trim();
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error("リポジトリは「ユーザー名/リポジトリ名」の形で入力してください。");
+    if (!token) throw new Error("GitHub トークンを入力してください。");
+    // 保存チェックに応じてトークンを残す／消す
+    Object.assign(admin, { repo, token: $("nRemember").checked ? token : undefined });
+    saveAdmin(admin);
+    return { repo, token };
+  }
+
+  async function gh(repo, token, path, opts = {}) {
+    let res;
+    try {
+      res = await fetch(`https://api.github.com/repos/${repo}${path}`, {
+        method: opts.method || "GET",
+        headers: {
+          Accept: "application/vnd.github+json",
+          Authorization: `Bearer ${token}`,
+          "X-GitHub-Api-Version": "2022-11-28",
+          ...(opts.body ? { "Content-Type": "application/json" } : {}),
+        },
+        body: opts.body ? JSON.stringify(opts.body) : undefined,
+      });
+    } catch (e) {
+      throw new Error("GitHub に接続できませんでした。Claude の Artifacts 版ではこの設定は使えないので、GitHub Pages 版のアプリで設定してください。");
+    }
+    if (res.status === 401) throw new Error("トークンが正しくないか、有効期限が切れています。");
+    if (res.status === 403) throw new Error("トークンの権限が足りません（Variables と Actions の「読み取りと書き込み」が必要です）。");
+    if (res.status === 404 && !opts.allow404) throw new Error("リポジトリが見つからないか、トークンがこのリポジトリを使えません。");
+    if (!res.ok && res.status !== 404) throw new Error(`GitHub がエラーを返しました（${res.status}）。`);
+    return res;
+  }
+
+  $("nLoad").onclick = async () => {
+    let f;
+    try { f = readForm(); } catch (e) { nStatus(e.message, "err"); return; }
+    nBusy(true); nStatus("読み込み中…");
+    try {
+      const res = await gh(f.repo, f.token, `/actions/variables/${NOTIFY_VAR}`, { allow404: true });
+      if (res.status === 404) {
+        nStatus("まだ設定されていません（19:45 に送られます）。時刻を選んで保存してください。", "ok");
+      } else {
+        const v = String((await res.json()).value || "").trim();
+        if (v.toLowerCase() === "off") { $("nOn").checked = false; nStatus("現在：通知オフ", "ok"); }
+        else { $("nOn").checked = true; $("nTime").value = v; nStatus(`現在：毎日 ${v} に通知`, "ok"); }
+      }
+      admin.time = $("nTime").value; admin.on = $("nOn").checked; saveAdmin(admin);
+    } catch (e) { nStatus(e.message, "err"); }
+    nBusy(false);
+  };
+
+  $("notifyForm").onsubmit = async (ev) => {
+    ev.preventDefault();
+    let f;
+    try { f = readForm(); } catch (e) { nStatus(e.message, "err"); return; }
+    const time = $("nTime").value;
+    const on = $("nOn").checked;
+    if (on && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) { nStatus("時刻を選んでください。", "err"); return; }
+    const value = on ? time : "off";
+    nBusy(true); nStatus("保存中…");
+    try {
+      const body = { name: NOTIFY_VAR, value };
+      const res = await gh(f.repo, f.token, `/actions/variables/${NOTIFY_VAR}`, { method: "PATCH", body, allow404: true });
+      if (res.status === 404) await gh(f.repo, f.token, "/actions/variables", { method: "POST", body });
+      admin.time = time; admin.on = on; saveAdmin(admin);
+      nStatus(on ? `保存しました。毎日 ${time} ごろに通知します。` : "保存しました。通知はオフです。", "ok");
+    } catch (e) { nStatus(e.message, "err"); }
+    nBusy(false);
+  };
+
+  $("nTest").onclick = async () => {
+    let f;
+    try { f = readForm(); } catch (e) { nStatus(e.message, "err"); return; }
+    nBusy(true); nStatus("送信を依頼中…");
+    try {
+      await gh(f.repo, f.token, `/actions/workflows/${NOTIFY_WORKFLOW}/dispatches`, {
+        method: "POST", body: { ref: "main", inputs: { mode: "today" } },
+      });
+      nStatus("送信を依頼しました。1分ほどで Discord に届きます。", "ok");
+    } catch (e) { nStatus(e.message, "err"); }
+    nBusy(false);
+  };
+
   // ---------- その他 ----------
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
