@@ -107,7 +107,8 @@ button:disabled { opacity: .45; cursor: default; }
 .cat-tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
 .cat-info { font-size: .8rem; color: var(--sub); margin: 6px 0 8px; }
 .howto summary { cursor: pointer; font-weight: 700; }
-.howto ol { padding-left: 1.2em; }
+.howto ol, .howto .tips { padding-left: 1.2em; }
+.howto .tips { font-size: .9rem; }
 
 /* レッスン */
 .lesson-head { margin-bottom: 8px; }

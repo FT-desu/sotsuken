@@ -111,19 +111,25 @@
     d.onFinal(({ text: t }) => { if (dictJob) { dictJob.final += " " + (t || ""); dictJob.partial = ""; dictJob.onText(text(dictJob)); } });
     d.onState(({ state }) => {
       if (!dictJob) return;
-      if (state === "listening") dictJob.live = true;
+      if (state === "listening") { if (!dictJob.live) dictJob.onReady(); dictJob.live = true; }
       else if (state === "idle" && dictJob.live) {
         const j = dictJob; dictJob = null; j.onDone(text(j));
       }
     });
   }
   // --- 音声認識：ブラウザの SpeechRecognition ---
+  // スマホ（特に Android）は短い無音や話し始めの遅れで認識がすぐ終わるため、
+  // keepAlive が true を返す間は自動で認識を再開し、聞き取った文をつなげていく。
   let rec = null;
+  let stopFn = null;
 
   // 必ずクリック処理の中から（await を挟まずに）呼ぶこと
-  function startListening({ continuous, onText = () => {}, onDone }) {
+  //   onReady   … マイクが実際に音を拾い始めたとき（1回だけ）
+  //   onText    … 聞き取り途中の文（画面に表示する）
+  //   keepAlive … 認識が途中で終わったとき、続けて聞くかどうか（引数は今までに聞き取った文）
+  function startListening({ continuous, onText = () => {}, onDone, onReady = () => {}, keepAlive = () => false }) {
     if (sp.dict) {
-      dictJob = { final: "", partial: "", onText, onDone, live: false };
+      dictJob = { final: "", partial: "", onText, onDone, onReady, live: false };
       const job = dictJob;
       sp.dict.start().catch((e) => {
         const code = (e && (e.code || e.message)) || "";
@@ -134,30 +140,59 @@
       return true;
     }
     if (!SR || sp.srBroken) return false;
-    rec = new SR();
-    rec.lang = "en-US";
-    rec.interimResults = true;
-    rec.continuous = continuous;
-    let finalText = "", interim = "", failed = false;
-    rec.onresult = (e) => {
-      interim = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        if (e.results[i].isFinal) finalText += e.results[i][0].transcript + " ";
-        else interim += e.results[i][0].transcript;
-      }
-      onText((finalText + interim).trim());
+    let heard = "", failed = false, ready = false, stopped = false, done = false;
+    const finish = () => {
+      if (done) return;
+      done = true; rec = null; stopFn = null;
+      onDone(failed ? null : heard.trim());
     };
-    rec.onerror = (e) => {
-      if (/not-allowed|service-not-allowed|audio-capture/.test(e.error)) { sp.srBroken = true; failed = true; }
+    const session = () => {
+      const r = new SR();
+      r.lang = "en-US";
+      r.interimResults = true;
+      r.continuous = continuous;
+      r.maxAlternatives = 1;
+      let finals = "", interim = "";
+      const markReady = () => { if (!ready) { ready = true; onReady(); } };
+      r.onaudiostart = markReady;
+      r.onspeechstart = markReady;
+      r.onresult = (e) => {
+        interim = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          if (e.results[i].isFinal) finals += " " + e.results[i][0].transcript;
+          else interim += " " + e.results[i][0].transcript;
+        }
+        onText((heard + " " + finals + " " + interim).replace(/\s+/g, " ").trim());
+      };
+      r.onerror = (e) => {
+        if (/not-allowed|service-not-allowed|audio-capture/.test(e.error)) { sp.srBroken = true; failed = true; }
+      };
+      r.onend = () => {
+        // 確定しないまま終わった部分（スマホで多い）も聞き取った文として残す
+        heard = (heard + " " + finals + " " + interim).replace(/\s+/g, " ").trim();
+        rec = null;
+        if (failed || stopped || !keepAlive(heard)) { finish(); return; }
+        setTimeout(() => {
+          if (stopped) { finish(); return; }
+          try { session(); } catch (err) { finish(); }
+        }, 120);
+      };
+      rec = r;
+      r.start();
     };
-    rec.onend = () => { rec = null; onDone(failed ? null : (finalText + interim).trim()); };
-    try { rec.start(); } catch (e) { rec = null; sp.srBroken = true; return false; }
+    try { session(); } catch (e) { rec = null; sp.srBroken = true; return false; }
+    stopFn = () => {
+      stopped = true;
+      if (rec) { try { rec.stop(); } catch (e) { /* noop */ } }
+      else finish();
+    };
     return true;
   }
   function stopListening() {
     if (sp.dict && dictJob) sp.dict.stop().catch(() => {});
-    if (rec) { try { rec.stop(); } catch (e) { /* noop */ } }
+    if (stopFn) stopFn();
   }
+  const isPhone = () => window.matchMedia && matchMedia("(pointer: coarse)").matches;
 
   // ======================================================
   // 採点
@@ -172,9 +207,18 @@
     if (n < 1000000) return numToWords(Math.floor(n / 1000)) + " thousand" + (n % 1000 ? " " + numToWords(n % 1000) : "");
     return String(n);
   }
+  // 短縮形は展開してから比べる（"it's" と "it is" を同じ扱いにする。お手本と発話の両方に適用）
+  const CONTRACTIONS = [
+    [/\bcan't\b/g, "can not"], [/\bcannot\b/g, "can not"], [/\bwon't\b/g, "will not"],
+    [/n't\b/g, " not"], [/'re\b/g, " are"], [/'ve\b/g, " have"], [/'ll\b/g, " will"],
+    [/'m\b/g, " am"], [/'d\b/g, " would"],
+    [/\b(it|that|what|there|here|he|she|where|who|how)'s\b/g, "$1 is"], [/\blet's\b/g, "let us"],
+    [/\bokay\b/g, "ok"], [/%/g, " percent"],
+  ];
   function normWords(text) {
-    return text.toLowerCase()
-      .replace(/[’‘]/g, "'")
+    let t = text.toLowerCase().replace(/[’‘]/g, "'");
+    CONTRACTIONS.forEach(([re, to]) => { t = t.replace(re, to); });
+    return t
       .replace(/(\d),(\d)/g, "$1$2")
       .replace(/\d+/g, (m) => numToWords(parseInt(m, 10)))
       .replace(/-/g, " ")
@@ -182,6 +226,15 @@
       .split(/\s+/).filter(Boolean)
       .map((w) => w.replace(/^'+|'+$/g, ""))
       .filter((w) => w && w !== "and"); // "eight hundred and fifty" 等の揺れ対策
+  }
+  // 1文字違い（4文字以上の語）は聞き間違いとして許す（例：checkin / checking）
+  function near(a, b) {
+    if (a === b) return true;
+    if (a.length < 4 || b.length < 4 || Math.abs(a.length - b.length) > 1) return false;
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    const ra = a.slice(i + 1), rb = b.slice(i + 1);
+    return ra === rb || a.slice(i) === rb || ra === b.slice(i); // 置換・挿入・削除のどれか1つ
   }
   // LCS でお手本のどの単語が言えたかを判定
   function compare(refText, saidText) {
@@ -193,11 +246,11 @@
     const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
     for (let i = n - 1; i >= 0; i--)
       for (let j = m - 1; j >= 0; j--)
-        dp[i][j] = ref[i] === said[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+        dp[i][j] = near(ref[i], said[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
     const hit = new Array(n).fill(false);
     let i = 0, j = 0;
     while (i < n && j < m) {
-      if (ref[i] === said[j]) { hit[i] = true; i++; j++; }
+      if (near(ref[i], said[j]) && dp[i][j] === dp[i + 1][j + 1] + 1) { hit[i] = true; i++; j++; }
       else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
       else j++;
     }
@@ -384,12 +437,14 @@
     // Artifacts の音声入力中は Claude の読み上げが使えないため、ブラウザの音声で再生する
     const recordable = sp.dict ? canBrowserSpeak() : canListen();
     let heard = "";
+    const tip = isPhone() ? "（イヤホン推奨）" : "";
     const recording = recordable && startListening({
       continuous: true,
-      onText: (t) => { heard = t; },
+      onText: (t) => { heard = t; if (my === run) setStatus("🎤 " + t, true); },
       onDone: (t) => { if (my === run) finishAttempt(t === null ? null : t || heard); },
+      keepAlive: () => my === run, // お手本が終わって止めるまで聞き続ける
     });
-    setStatus(recording ? "音声に続いて声に出そう！" : "音声に続いて声に出そう（採点なし）", recording);
+    setStatus(recording ? "音声に続いて声に出そう！" + tip : "音声に続いて声に出そう（採点なし）", recording);
     speak(line, {
       forceBrowser: !!sp.dict && recording,
       onWord: highlight,
@@ -432,14 +487,27 @@
     if (mode === "speak") { stopListening(); return; }
     const my = ++run;
     setMode("speak");
+    const words = scene.lines[idx].en.split(" ").length;
+    const limit = 6000 + words * 800;
+    const startTimer = (ms) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (my === run) stopListening(); }, ms);
+    };
     const ok = startListening({
       continuous: false,
+      onReady: () => {
+        if (my !== run) return;
+        setStatus("どうぞ、言ってみよう！", true);
+        startTimer(limit); // 制限時間はマイクの準備ができてから数える
+      },
+      onText: (t) => { if (my === run) setStatus("🎤 " + t, true); },
       onDone: (t) => { if (my === run) finishAttempt(t); },
+      // まだ何も聞き取れていなければ、制限時間内は聞き直す
+      keepAlive: (heard) => my === run && !heard,
     });
     if (!ok) { finishAttempt(null); return; }
-    setStatus("どうぞ、言ってみよう！", true);
-    const limit = 5000 + scene.lines[idx].en.split(" ").length * 700;
-    timer = setTimeout(() => { if (my === run) stopListening(); }, limit);
+    setStatus("マイクの準備中… 「どうぞ」が出たら話してね", true);
+    startTimer(limit + 4000); // マイクの準備ができなかったときの保険
   };
 
   function finishAttempt(text) {
@@ -455,7 +523,9 @@
       return;
     }
     if (!text) {
-      setStatus("声が聞き取れませんでした。もう一度やってみよう。");
+      setStatus(isPhone()
+        ? "声が聞き取れませんでした。スマホを口に近づけて、「どうぞ」が出てから少し大きめの声で話してみよう。"
+        : "声が聞き取れませんでした。もう一度やってみよう。");
       if (canListen()) $("speakBtn").hidden = false;
       return;
     }

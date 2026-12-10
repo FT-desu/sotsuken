@@ -1,19 +1,21 @@
 # Discord に練習の通知を送る
 #  - 「今日のシーン」を毎日、リポジトリ変数 NOTIFY_TIME の時刻（日本時間, 未設定なら 19:45）に通知
-#    （アプリの「通知の設定」から変更できる。15分おきに確認し、1日1回だけ送る）
+#    （アプリの「通知の設定」から変更できる。1日1回だけ送る）
+#    外部サービス（cron-job.org）が5分おきに mode=auto で呼び出して「送る時刻か」を確認する。
+#    GitHub の定期実行は遅れたり抜けたりするため、1時間おきの予備としてだけ使う。
 #  - 手動実行で「今日のシーン」または「練習メニュー（ピン留め用）」を投稿
 #  - 会話データ（data.js）を変えたら、ピン留めしたメニューを自動で更新
 name: Discord 通知
 
 on:
   schedule:
-    - cron: "7,22,37,52 * * * *" # 15分おきに「送る時刻か」を確認する
+    - cron: "17 * * * *" # 予備：1時間おきに「送る時刻か」を確認する
   workflow_dispatch:
     inputs:
       mode:
         description: "送る内容"
         type: choice
-        options: [today, menu]
+        options: [today, menu, auto] # auto = 送る時刻なら送る（外部サービスから呼ぶ用）
         default: today
   push:
     branches: [main]
@@ -33,14 +35,15 @@ jobs:
     # データ変更時は、ピン留めメニューの ID が設定されている場合だけ更新する
     if: github.event_name != 'push' || vars.DISCORD_MENU_MESSAGE_ID != ''
     env:
-      SCHEDULED: ${{ github.event_name == 'schedule' }}
+      # 定期実行、または mode=auto のときは「送る時刻か」「今日もう送ったか」を確認してから送る
+      SCHEDULED: ${{ github.event_name == 'schedule' || inputs.mode == 'auto' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      # --- 定期実行のときだけ：送る時刻か、今日もう送ったかを確認 ---
+      # --- 自動実行のときだけ：送る時刻か、今日もう送ったかを確認 ---
       - name: 送る時刻か確認
         id: check
         if: env.SCHEDULED == 'true'
@@ -63,7 +66,7 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           APP_URL: ${{ vars.APP_URL }}
           DISCORD_MENU_MESSAGE_ID: ${{ vars.DISCORD_MENU_MESSAGE_ID }}
-          MODE: ${{ github.event_name == 'push' && 'menu' || inputs.mode || 'today' }}
+          MODE: ${{ github.event_name == 'push' && 'menu' || (inputs.mode == 'menu' && 'menu') || 'today' }}
           DATE: ${{ steps.check.outputs.date }}
         run: |
           if [ -n "$DATE" ]; then
