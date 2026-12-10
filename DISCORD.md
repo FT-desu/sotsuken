@@ -51,7 +51,7 @@ GitHub Pages（アプリ本体）◀──────────────�
 ## 6. 通知を試す
 **Run workflow** で **today** を選んで実行すると、すぐに今日のシーンが届きます。
 以後は毎日 **19:45（日本時間）** ごろに自動で届きます。時刻はアプリから変えられます（次の手順7）。
-GitHub Actions は15分おきに「送る時刻か」を確認するので、設定時刻から最大15分ほど、混雑時はさらに遅れて届くことがあります。
+**決まった時刻に届けるには、手順8の外部の時刻サービス（cron-job.org）の設定が必要です。** 設定しない場合は GitHub の定期実行（1時間おき）だけが頼りになり、1時間以上遅れたり、届かない日があったりします。
 
 ## 7. 通知の時刻をアプリから変える
 アプリのホーム画面の一番下にある **「🔔 Discord 通知の設定」** で、通知する時刻の変更や通知のオン／オフができます。
@@ -72,7 +72,7 @@ GitHub Actions は15分おきに「送る時刻か」を確認するので、設
 
 ### 使い方
 - **現在の設定を読み込む**：いま保存されている時刻を表示します。
-- **保存する**：選んだ時刻（または通知オフ）を保存します。次の確認（最大15分後）から反映されます。
+- **保存する**：選んだ時刻（または通知オフ）を保存します。次の確認（手順8を設定していれば最大5分後）から反映されます。
 - **今すぐ「今日のシーン」をテスト送信する**：時刻に関係なく、すぐに1回送ります。
 
 ### 注意
@@ -81,6 +81,62 @@ GitHub Actions は15分おきに「送る時刻か」を確認するので、設
 - この設定は GitHub Pages 版のアプリで使います（Claude の Artifacts 版からは GitHub に接続できません）。
 - 設定時刻を過ぎてから2時間以内に送れなかった場合（GitHub の大きな遅延など）、その日の通知はお休みになります。
 - 時刻を、今日すでに通知が送られた後の時刻に変えても、同じ日に2回は届きません。
+
+## 8. 決まった時刻に届ける（外部の時刻サービス cron-job.org）
+GitHub の定期実行は、混雑すると大きく遅れたり実行されなかったりします。
+そこで、無料の時刻サービス **cron-job.org** から5分おきに GitHub へ「送る時刻か確認して」と依頼します。
+送るかどうかの判断（アプリで設定した時刻か、今日もう送ったか）は GitHub 側で行うので、**時刻は今まで通りアプリから変えられます**。
+
+```
+cron-job.org（5分おき）──▶ GitHub Actions「Discord 通知」(mode=auto) ──▶ 設定時刻なら Discord に送信
+```
+
+### 8-1. cron-job.org 用のトークンを作る
+手順7のトークンとは **別に**、権限を絞ったものを作ります（外部サービスに預けるため）。
+1. https://github.com/settings/personal-access-tokens/new を開く。
+2. 次のように設定して **Generate token**。
+   - **Token name**：例「cron-job.org 通知」
+   - **Expiration**：卒業研究の期間に合わせる（期限が切れると通知が止まるので注意）
+   - **Repository access**：**Only select repositories** → `FT-desu/sotsuken`
+   - **Permissions**：**Actions** だけを **Read and write**（Variables は不要）
+3. 表示された `github_pat_…` をコピーしておく。
+
+### 8-2. cron-job.org にジョブを登録する
+1. https://cron-job.org/ でアカウントを作り（無料）、ログインする。
+2. **Dashboard → CREATE CRONJOB** を押す。
+3. **COMMON** タブ：
+   - **Title**：`接客シャドーイング Discord 通知`
+   - **URL**：`https://api.github.com/repos/FT-desu/sotsuken/actions/workflows/discord.yml/dispatches`
+   - **Execution schedule**：**Every 5 minutes**（5分おき）
+4. **ADVANCED** タブ：
+   - **Request method**：**POST**
+   - **Headers** に次の4つを追加（「Add」で1つずつ。`<トークン>` は 8-1 でコピーしたもの）
+
+     | Key | Value |
+     |---|---|
+     | `Authorization` | `Bearer <トークン>` |
+     | `Accept` | `application/vnd.github+json` |
+     | `X-GitHub-Api-Version` | `2022-11-28` |
+     | `Content-Type` | `application/json` |
+
+   - **Request body**：
+     ```json
+     {"ref":"main","inputs":{"mode":"auto"}}
+     ```
+   - **Treat redirects with HTTP 3xx status code as success** はオフのままでよい。
+5. **NOTIFICATIONS**（任意）：**Notify me when execution fails** をオンにすると、失敗したときにメールが届きます。
+6. **CREATE** で保存し、一覧の **TEST RUN** で実行して、結果が **204 No Content** なら成功です。
+   - 401：トークンが違う・期限切れ　403：Actions の権限が付いていない　404：URL の打ち間違い
+   - 成功すると GitHub の Actions に「Discord 通知」の実行（Event: workflow_dispatch）が増えます。設定時刻でなければ送らずに終わります。
+
+### 8-3. 動作の確認
+- アプリで、今から10分後くらいの時刻を保存し、その時刻を過ぎてから5分ほどで Discord に届けば完成です。
+- 同じ日にはもう届かないので、確認後に本来の時刻に戻してください（翌日からその時刻に届きます）。
+
+### 注意
+- Actions の一覧に5分おきの実行がたくさん並びますが、ほとんどは「送る時刻ではない」とすぐ終わるもので、正常です（公開リポジトリなので料金はかかりません）。
+- 通知を止めたいときは、アプリで「通知する」のチェックを外して保存します（cron-job.org はそのままで大丈夫です）。
+- トークンの期限が切れると通知が止まります。cron-job.org の失敗通知メールが来たら、新しいトークンを作ってヘッダーを差し替えてください。
 
 ## リンクの種類
 | リンク | 開く画面 |
