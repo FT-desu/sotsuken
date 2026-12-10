@@ -1,0 +1,40 @@
+# Discord に練習の通知を送る
+#  - 毎日 19:43（日本時間）に「今日のシーン」を通知
+#  - 手動実行で「今日のシーン」または「練習メニュー（ピン留め用）」を投稿
+#  - 会話データ（data.js）を変えたら、ピン留めしたメニューを自動で更新
+name: Discord 通知
+
+on:
+  schedule:
+    - cron: "43 10 * * *" # UTC 10:43 = 日本時間 19:43
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "送る内容"
+        type: choice
+        options: [today, menu]
+        default: today
+  push:
+    branches: [main]
+    paths: ["shadowing/data.js"]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    # データ変更時は、ピン留めメニューの ID が設定されている場合だけ更新する
+    if: github.event_name != 'push' || vars.DISCORD_MENU_MESSAGE_ID != ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Discord に送信
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          APP_URL: ${{ vars.APP_URL }}
+          DISCORD_MENU_MESSAGE_ID: ${{ vars.DISCORD_MENU_MESSAGE_ID }}
+          MODE: ${{ github.event_name == 'push' && 'menu' || inputs.mode || 'today' }}
+        run: node tools/discord-notify.mjs "$MODE"
