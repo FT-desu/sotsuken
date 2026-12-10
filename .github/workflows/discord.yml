@@ -1,6 +1,6 @@
 # Discord に練習の通知を送る
 #  - 「今日のシーン」を毎日、リポジトリ変数 NOTIFY_TIME の時刻（日本時間, 未設定なら 19:45）に通知
-#    （アプリの「通知の設定」から変更できる。1日1回だけ送る）
+#    （アプリの「通知の設定」から変更できる。1日1回だけ送るが、設定を保存し直すと新しい時刻にもう一度送る）
 #    外部サービス（cron-job.org）が5分おきに mode=auto で呼び出して「送る時刻か」を確認する。
 #    GitHub の定期実行は遅れたり抜けたりするため、1時間おきの予備としてだけ使う。
 #  - 手動実行で「今日のシーン」または「練習メニュー（ピン留め用）」を投稿
@@ -56,7 +56,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .notify-sent
-          key: discord-today-sent-${{ steps.check.outputs.date }}
+          key: discord-today-sent-${{ steps.check.outputs.key }}
           lookup-only: true
 
       - name: Discord に送信
@@ -84,4 +84,4 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .notify-sent
-          key: discord-today-sent-${{ steps.check.outputs.date }}
+          key: discord-today-sent-${{ steps.check.outputs.key }}
