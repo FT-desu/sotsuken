@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>毎日5分の接客シャドーイング</title>
-  <meta name="claude:search" content="接客英語を学ぶシャドーイング練習アプリ。レストラン、コンビニ、ホテル、アパレル店、道案内の5分野・31シーンの短い会話を聞き、声に出して真似し、発話を採点する。1日5分の学習時間リング、連続日数、苦手フレーズのふりかえりや、Discord 通知の時刻設定がある。英会話学習、音読、スピーキング練習ツール。">
+  <meta name="claude:search" content="接客英語を学ぶシャドーイング練習アプリ。レストラン、コンビニ、ホテル、アパレル店、道案内の5分野・31シーンの短い会話を聞き、声に出して真似し、発話を採点する。1日5分の学習時間リング、連続日数、苦手フレーズのふりかえり、35の定番表現を集めるフレーズ図鑑、Discord 通知の時刻設定がある。英会話学習、音読、スピーキング練習ツール。">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -41,6 +41,12 @@
       </div>
 
       <button id="todayBtn" class="primary big">▶ 今日のおすすめで始める</button>
+
+      <button id="phraseEntry" class="card phrase-entry">
+        <span class="pe-icon" aria-hidden="true">📖</span>
+        <span class="pe-text"><b>よく使うフレーズ図鑑</b><small id="phraseEntryInfo">接客で何度も使う表現を集めよう</small></span>
+        <span class="pe-go" aria-hidden="true">›</span>
+      </button>
 
       <h2>シーンを選ぶ</h2>
       <div id="catTabs" class="cat-tabs" role="tablist"></div>
@@ -144,6 +150,7 @@
         <p id="heard" class="heard"></p>
         <p class="label">お手本との比較 <small>（<span class="ok">緑</span>=言えた / <span class="ng">赤</span>=聞き取れなかった語）</small></p>
         <p id="diff" class="diff"></p>
+        <p id="newPhrase" class="new-phrase" hidden></p>
       </div>
 
       <div id="selfBox" class="card self" hidden>
@@ -159,6 +166,26 @@
         <button id="prevBtn" class="secondary">前へ</button>
         <button id="nextBtn" class="primary">次へ ▶</button>
       </div>
+    </section>
+
+    <!-- フレーズ図鑑 -->
+    <section id="phrasesView" class="view" hidden>
+      <div class="card book-head">
+        <p class="label">よく使うフレーズ図鑑</p>
+        <p class="book-count"><b id="bookGot">0</b> / <span id="bookAll">0</span> フレーズ獲得</p>
+        <div class="progress"><div id="bookBar" class="progress-bar"></div></div>
+        <p class="note">🎤 で言ってみて70点以上なら獲得。シーンの練習で同じフレーズを70点以上で言えたときも獲得できます。</p>
+      </div>
+      <div class="book-tools">
+        <input type="search" id="bookSearch" placeholder="英語・日本語で検索" autocomplete="off" aria-label="フレーズを検索">
+        <div class="book-filter" role="radiogroup" aria-label="表示するフレーズ">
+          <button data-f="all" aria-pressed="true">すべて</button>
+          <button data-f="todo" aria-pressed="false">未獲得</button>
+          <button data-f="got" aria-pressed="false">獲得済み</button>
+        </div>
+      </div>
+      <div id="bookList"></div>
+      <p id="bookEmpty" class="note" hidden>条件に合うフレーズはありません。</p>
     </section>
 
     <!-- 結果画面 -->
@@ -184,6 +211,7 @@
   </main>
 
   <script src="data.js"></script>
+  <script src="phrases.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
