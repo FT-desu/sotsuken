@@ -63,13 +63,16 @@
   const canListen = () => !!sp.dict || (!!SR && !sp.srBroken);
 
   // 読み上げ。forceBrowser: 音声入力中に読み上げたいとき（Artifacts の tts は音声入力中は使えない）
+  let utter = null;      // 再生中の発話（参照を持たないと onend が来ないブラウザがある）
+  let speakWatch = 0;    // onend が来ないとき（iOS で多い）の保険タイマー
   function speak(line, { onWord, onEnd, forceBrowser } = {}) {
-    stopSpeaking();
+    const hadAudio = stopSpeaking();
     let ended = false;
     const card = $("lineCard");
     const finish = () => {
       if (ended) return;
       ended = true;
+      clearTimeout(speakWatch);
       card.classList.remove("speaking");
       onWord && onWord(-1);
       onEnd && onEnd();
@@ -90,16 +93,26 @@
       u.onboundary = (e) => { if (e.name === "word" && onWord) onWord(e.charIndex); };
       u.onend = finish;
       u.onerror = finish;
+      utter = u;
       card.classList.add("speaking");
-      synth.speak(u);
+      // iOS は cancel の直後に speak すると無音になったり終わりの合図が来なかったりするので少し待つ
+      const go = () => { if (!ended && utter === u) synth.speak(u); };
+      if (hadAudio) setTimeout(go, 250); else go();
+      // 読み終わる目安の時間を過ぎても終わりの合図が来なければ、終わったことにする
+      const words = line.en.split(/\s+/).length;
+      speakWatch = setTimeout(() => { if (utter === u) finish(); }, (words * 0.55 / rate + 4) * 1000);
       return;
     }
     setStatus("この環境では音声を再生できません。英文を見ながら練習しよう。");
     finish();
   }
+  // 再生中の音声を止める。止めるものがあったら true
   function stopSpeaking() {
+    clearTimeout(speakWatch);
+    utter = null;
     if (sp.tts) { try { sp.tts.stop(); } catch (e) { /* noop */ } }
-    if (synth) synth.cancel();
+    if (synth && (synth.speaking || synth.pending)) { synth.cancel(); return true; }
+    return false;
   }
 
   // --- 音声認識：Artifacts の dictation ---
@@ -122,6 +135,7 @@
   // keepAlive が true を返す間は自動で認識を再開し、聞き取った文をつなげていく。
   let rec = null;
   let stopFn = null;
+  let lastSrError = ""; // 直近の音声認識エラー（聞き取れなかったときに理由として表示）
 
   // 必ずクリック処理の中から（await を挟まずに）呼ぶこと
   //   onReady   … マイクが実際に音を拾い始めたとき（1回だけ）
@@ -140,10 +154,18 @@
       return true;
     }
     if (!SR || sp.srBroken) return false;
-    let heard = "", failed = false, ready = false, stopped = false, done = false;
+    // 前の認識が残っていたら止める（スマホは同時に1つしか動かせない）
+    if (rec) { try { rec.abort(); } catch (e) { /* noop */ } rec = null; }
+    // 音声の再生が残っているとマイクが使えないことがある（iOS）
+    if (synth && (synth.speaking || synth.pending)) synth.cancel();
+    lastSrError = "";
+    let heard = "", failed = false, ready = false, stopped = false, done = false, restarts = 0;
+    let myStop = null;
+    let cur = null; // この回の認識（共有の rec は別の問題の認識に変わっていることがある）
     const finish = () => {
       if (done) return;
-      done = true; rec = null; stopFn = null;
+      done = true;
+      if (stopFn === myStop) stopFn = null; // 次の問題の認識を消さないように、自分の分だけ片付ける
       onDone(failed ? null : heard.trim());
     };
     const session = () => {
@@ -165,32 +187,46 @@
         onText((heard + " " + finals + " " + interim).replace(/\s+/g, " ").trim());
       };
       r.onerror = (e) => {
-        if (/not-allowed|service-not-allowed|audio-capture/.test(e.error)) { sp.srBroken = true; failed = true; }
+        if (e.error !== "aborted") lastSrError = e.error;
+        // マイクの使用を拒否されたときだけ、以後は自己評価にする（一時的なエラーでは止めない）
+        if (/not-allowed|service-not-allowed/.test(e.error)) { sp.srBroken = true; failed = true; }
       };
       r.onend = () => {
         // 確定しないまま終わった部分（スマホで多い）も聞き取った文として残す
         heard = (heard + " " + finals + " " + interim).replace(/\s+/g, " ").trim();
-        rec = null;
-        if (failed || stopped || !keepAlive(heard)) { finish(); return; }
+        if (rec === r) rec = null;
+        if (failed || stopped || restarts >= 8 || !keepAlive(heard)) { finish(); return; }
+        restarts++;
         setTimeout(() => {
           if (stopped) { finish(); return; }
-          try { session(); } catch (err) { finish(); }
-        }, 120);
+          try { session(); } catch (err) { lastSrError = lastSrError || "start-failed"; finish(); }
+        }, 250);
       };
-      rec = r;
+      rec = cur = r;
+      r.onend = ((end) => () => { if (cur === r) cur = null; end(); })(r.onend);
       r.start();
     };
-    try { session(); } catch (e) { rec = null; sp.srBroken = true; return false; }
-    stopFn = () => {
+    myStop = stopFn = (abort) => {
       stopped = true;
-      if (rec) { try { rec.stop(); } catch (e) { /* noop */ } }
+      if (cur) { try { abort ? cur.abort() : cur.stop(); } catch (e) { finish(); } }
       else finish();
     };
+    try {
+      session();
+    } catch (e) {
+      // 前の認識がまだ終わりきっていないと開始に失敗することがあるので、少し待ってもう一度だけ試す
+      cur = null;
+      setTimeout(() => {
+        if (stopped) { finish(); return; }
+        try { session(); } catch (err) { lastSrError = "start-failed"; finish(); }
+      }, 300);
+    }
     return true;
   }
-  function stopListening() {
+  // abort=true はすぐに止める（画面を移るとき）。false は聞き取った分を確定させてから止める
+  function stopListening(abort = false) {
     if (sp.dict && dictJob) sp.dict.stop().catch(() => {});
-    if (stopFn) stopFn();
+    if (stopFn) stopFn(abort);
   }
   const isPhone = () => window.matchMedia && matchMedia("(pointer: coarse)").matches;
 
@@ -407,7 +443,7 @@
     run++;
     clearTimeout(timer);
     stopSpeaking();
-    stopListening();
+    stopListening(true);
     highlight(-1);
     $("lineCard").classList.remove("speaking");
     $("speakBtn").hidden = true;
@@ -523,9 +559,10 @@
       return;
     }
     if (!text) {
-      setStatus(isPhone()
+      const why = { "no-speech": "声が届かなかった", "audio-capture": "マイクが使えなかった", "network": "通信エラー", "start-failed": "マイクを開始できなかった" }[lastSrError];
+      setStatus((isPhone()
         ? "声が聞き取れませんでした。スマホを口に近づけて、「どうぞ」が出てから少し大きめの声で話してみよう。"
-        : "声が聞き取れませんでした。もう一度やってみよう。");
+        : "声が聞き取れませんでした。もう一度やってみよう。") + (lastSrError ? `（理由：${why || lastSrError}）` : ""));
       if (canListen()) $("speakBtn").hidden = false;
       return;
     }
