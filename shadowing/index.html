@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>毎日5分の接客シャドーイング</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="app-header">
+    <button id="backBtn" class="icon-btn" hidden aria-label="ホームに戻る">←</button>
+    <h1>毎日5分の<br class="sp">接客シャドーイング</h1>
+    <span class="timer" id="headerTimer" hidden>00:00</span>
+  </header>
+
+  <main>
+    <!-- ホーム画面 -->
+    <section id="homeView" class="view">
+      <div class="card today">
+        <div class="ring-wrap">
+          <svg viewBox="0 0 120 120" class="ring">
+            <circle cx="60" cy="60" r="52" class="ring-bg"/>
+            <circle cx="60" cy="60" r="52" class="ring-fg" id="ringFg"/>
+          </svg>
+          <div class="ring-text">
+            <span id="todayMin">0:00</span>
+            <small>/ 5:00</small>
+          </div>
+        </div>
+        <div class="today-info">
+          <p class="label">今日の学習</p>
+          <p id="todayMsg" class="msg">まずは1シーン、5分だけやってみよう。</p>
+          <p class="streak">🔥 連続 <strong id="streak">0</strong> 日</p>
+        </div>
+      </div>
+
+      <div class="card week">
+        <p class="label">この1週間</p>
+        <div id="weekRow" class="week-row"></div>
+      </div>
+
+      <button id="todayBtn" class="primary big">▶ 今日のおすすめで始める</button>
+
+      <h2>シーンを選ぶ</h2>
+      <ul id="sceneList" class="scene-list"></ul>
+
+      <details class="card howto">
+        <summary>シャドーイングのやり方</summary>
+        <ol>
+          <li><b>聞く</b>：まず音声を聞いて、意味と場面をイメージする。</li>
+          <li><b>シャドーイング</b>：音声に少し遅れて、影のように声に出して真似する。</li>
+          <li><b>リピート</b>：音声のあとに、1文まるごと自分で言ってみる。</li>
+          <li>慣れたら英文を隠して、耳だけを頼りに練習しよう。</li>
+        </ol>
+        <p class="note">※ 発話チェックはブラウザの音声認識（Chrome / Edge / Safari 推奨）を使います。シャドーイング時はイヤホンの使用がおすすめです。</p>
+      </details>
+    </section>
+
+    <!-- レッスン画面 -->
+    <section id="lessonView" class="view" hidden>
+      <div class="lesson-head">
+        <p id="sceneTitle" class="scene-title"></p>
+        <div class="progress"><div id="progressBar" class="progress-bar"></div></div>
+        <p id="lineCount" class="line-count"></p>
+      </div>
+
+      <div class="settings">
+        <label>速度
+          <select id="rateSel">
+            <option value="0.7">ゆっくり</option>
+            <option value="0.85" selected>ふつう</option>
+            <option value="1">ナチュラル</option>
+          </select>
+        </label>
+        <label>英文
+          <select id="textSel">
+            <option value="show">表示</option>
+            <option value="hide">隠す</option>
+            <option value="after">練習後に表示</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="jaChk" checked> 和訳</label>
+      </div>
+
+      <div class="card line-card" id="lineCard">
+        <span id="roleTag" class="role-tag"></span>
+        <p id="lineEn" class="line-en"></p>
+        <p id="lineJa" class="line-ja"></p>
+      </div>
+
+      <div class="actions">
+        <button id="listenBtn" class="act"><span>🔊</span>聞く</button>
+        <button id="shadowBtn" class="act"><span>🗣️</span>シャドーイング</button>
+        <button id="repeatBtn" class="act"><span>🎤</span>リピート</button>
+      </div>
+
+      <div id="status" class="status"></div>
+
+      <div id="resultBox" class="card result" hidden>
+        <div class="score-row">
+          <span class="score" id="scoreVal">--</span>
+          <span id="scoreMsg"></span>
+        </div>
+        <p class="label">あなたの発話（認識結果）</p>
+        <p id="heard" class="heard"></p>
+        <p class="label">お手本との比較 <small>（<span class="ok">緑</span>=言えた / <span class="ng">赤</span>=聞き取れなかった語）</small></p>
+        <p id="diff" class="diff"></p>
+      </div>
+
+      <div id="selfBox" class="card self" hidden>
+        <p class="label">自己評価（音声認識が使えない環境用）</p>
+        <div class="self-btns">
+          <button data-self="100">◎ 言えた</button>
+          <button data-self="70">○ だいたい</button>
+          <button data-self="40">△ 難しい</button>
+        </div>
+      </div>
+
+      <div class="nav">
+        <button id="prevBtn" class="secondary">前へ</button>
+        <button id="nextBtn" class="primary">次へ ▶</button>
+      </div>
+    </section>
+
+    <!-- 結果画面 -->
+    <section id="doneView" class="view" hidden>
+      <div class="card done">
+        <p class="done-emoji">🎉</p>
+        <h2>おつかれさまでした！</h2>
+        <p id="doneScene"></p>
+        <div class="done-stats">
+          <div><span id="doneAvg">--</span><small>平均スコア</small></div>
+          <div><span id="doneTime">0:00</span><small>今回の学習時間</small></div>
+          <div><span id="doneToday">0:00</span><small>今日の合計</small></div>
+        </div>
+        <p id="doneMsg" class="msg"></p>
+      </div>
+      <h2>苦手だったフレーズ</h2>
+      <ul id="weakList" class="weak-list"></ul>
+      <div class="nav">
+        <button id="retryBtn" class="secondary">もう一度</button>
+        <button id="homeBtn" class="primary">ホームへ</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
