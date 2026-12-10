@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>毎日5分の接客シャドーイング</title>
-  <meta name="claude:search" content="接客英語を学ぶシャドーイング練習アプリ。レストラン、コンビニ、ホテル、アパレル店、道案内の5分野・31シーンの短い会話を聞き、声に出して真似し、発話を採点する。1日5分の学習時間リング、連続日数、苦手フレーズのふりかえりがある。英会話学習、音読、スピーキング練習ツール。">
+  <meta name="claude:search" content="接客英語を学ぶシャドーイング練習アプリ。レストラン、コンビニ、ホテル、アパレル店、道案内の5分野・31シーンの短い会話を聞き、声に出して真似し、発話を採点する。1日5分の学習時間リング、連続日数、苦手フレーズのふりかえりや、Discord 通知の時刻設定がある。英会話学習、音読、スピーキング練習ツール。">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -56,6 +56,33 @@
           <li>慣れたら英文を隠して、耳だけを頼りに練習しよう。</li>
         </ol>
         <p class="note">※ 発話チェックは音声認識（Chrome / Edge 推奨）を使います。使えない環境では自己評価で記録できます。シャドーイング時はイヤホンの使用がおすすめです。</p>
+      </details>
+
+      <details class="card notify" id="notifyBox">
+        <summary>🔔 Discord 通知の設定</summary>
+        <p class="note">Discord に「今日のシーン」を送る時刻です（日本時間）。チャンネルの全員に同じ時刻で届きます。変更にはリポジトリ管理者の GitHub トークンが必要です。</p>
+        <form id="notifyForm" class="notify-form" novalidate>
+          <div class="field-row">
+            <label class="field">通知する時刻
+              <input type="time" id="nTime" value="19:45" step="300" required>
+            </label>
+            <label class="check big-check"><input type="checkbox" id="nOn" checked> 通知する</label>
+          </div>
+          <label class="field">GitHub トークン
+            <input type="password" id="nToken" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+          </label>
+          <label class="check"><input type="checkbox" id="nRemember"> このブラウザにトークンを保存する</label>
+          <label class="field">リポジトリ
+            <input type="text" id="nRepo" autocomplete="off" spellcheck="false" placeholder="ユーザー名/リポジトリ名">
+          </label>
+          <div class="notify-btns">
+            <button type="button" id="nLoad" class="secondary">現在の設定を読み込む</button>
+            <button type="submit" id="nSave" class="primary">保存する</button>
+          </div>
+          <button type="button" id="nTest" class="link-btn">今すぐ「今日のシーン」をテスト送信する</button>
+          <p id="nStatus" class="n-status" role="status"></p>
+        </form>
+        <p class="note">反映まで最大15分ほどかかります（GitHub の混雑でさらに遅れることがあります）。トークンの作り方は <a href="https://github.com/FT-desu/sotsuken/blob/main/DISCORD.md#7-通知の時刻をアプリから変える" target="_blank" rel="noopener">DISCORD.md</a> を見てください。</p>
       </details>
     </section>
 

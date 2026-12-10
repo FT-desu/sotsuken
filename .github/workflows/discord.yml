@@ -1,12 +1,13 @@
 # Discord に練習の通知を送る
-#  - 毎日 19:43（日本時間）に「今日のシーン」を通知
+#  - 「今日のシーン」を毎日、リポジトリ変数 NOTIFY_TIME の時刻（日本時間, 未設定なら 19:45）に通知
+#    （アプリの「通知の設定」から変更できる。15分おきに確認し、1日1回だけ送る）
 #  - 手動実行で「今日のシーン」または「練習メニュー（ピン留め用）」を投稿
 #  - 会話データ（data.js）を変えたら、ピン留めしたメニューを自動で更新
 name: Discord 通知
 
 on:
   schedule:
-    - cron: "43 10 * * *" # UTC 10:43 = 日本時間 19:43
+    - cron: "7,22,37,52 * * * *" # 15分おきに「送る時刻か」を確認する
   workflow_dispatch:
     inputs:
       mode:
@@ -21,20 +22,63 @@ on:
 permissions:
   contents: read
 
+# 同時に2つ動いて二重に送らないようにする
+concurrency:
+  group: discord-notify
+  cancel-in-progress: false
+
 jobs:
   notify:
     runs-on: ubuntu-latest
     # データ変更時は、ピン留めメニューの ID が設定されている場合だけ更新する
     if: github.event_name != 'push' || vars.DISCORD_MENU_MESSAGE_ID != ''
+    env:
+      SCHEDULED: ${{ github.event_name == 'schedule' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      # --- 定期実行のときだけ：送る時刻か、今日もう送ったかを確認 ---
+      - name: 送る時刻か確認
+        id: check
+        if: env.SCHEDULED == 'true'
+        env:
+          NOTIFY_TIME: ${{ vars.NOTIFY_TIME }}
+        run: node tools/notify-due.mjs >> "$GITHUB_OUTPUT"
+      - name: 今日すでに送ったか確認
+        id: sent
+        if: env.SCHEDULED == 'true' && steps.check.outputs.due == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .notify-sent
+          key: discord-today-sent-${{ steps.check.outputs.date }}
+          lookup-only: true
+
       - name: Discord に送信
+        id: send
+        if: env.SCHEDULED != 'true' || (steps.check.outputs.due == 'true' && steps.sent.outputs.cache-hit != 'true')
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           APP_URL: ${{ vars.APP_URL }}
           DISCORD_MENU_MESSAGE_ID: ${{ vars.DISCORD_MENU_MESSAGE_ID }}
           MODE: ${{ github.event_name == 'push' && 'menu' || inputs.mode || 'today' }}
-        run: node tools/discord-notify.mjs "$MODE"
+          DATE: ${{ steps.check.outputs.date }}
+        run: |
+          if [ -n "$DATE" ]; then
+            node tools/discord-notify.mjs "$MODE" --date "$DATE"
+          else
+            node tools/discord-notify.mjs "$MODE"
+          fi
+
+      # 送信済みの印をキャッシュに残す（同じ日に2回送らないため）
+      - name: 送信済みの印を作る
+        if: env.SCHEDULED == 'true' && steps.send.outcome == 'success'
+        run: mkdir -p .notify-sent && date -u > .notify-sent/sent-at
+      - name: 送信済みの印を保存
+        if: env.SCHEDULED == 'true' && steps.send.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: .notify-sent
+          key: discord-today-sent-${{ steps.check.outputs.date }}

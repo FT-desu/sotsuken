@@ -18,7 +18,7 @@ cd shadowing && python3 -m http.server 8000
 同じファイルを Artifacts としても公開しています。Artifacts 上ではブラウザのマイクが使えないため、Claude の読み上げ（tts）と音声入力（dictation）機能に切り替えて動きます（音声入力は Chromium 系ブラウザか Claude デスクトップアプリが必要）。どちらも使えない場合は自己評価で記録できます。
 
 ### Discord から練習する
-毎日 Discord に「今日のシーン」を通知し、リンクからそのシーンを開けます。ピン留めした練習メニューから、通知がなくてもいつでも練習できます。設定手順は [DISCORD.md](DISCORD.md) を見てください。
+毎日 Discord に「今日のシーン」を通知し、リンクからそのシーンを開けます。通知の時刻はアプリの「🔔 Discord 通知の設定」から変えられます。ピン留めした練習メニューから、通知がなくてもいつでも練習できます。設定手順は [DISCORD.md](DISCORD.md) を見てください。
 
 ### 主な機能
 | 機能 | 内容 |
@@ -30,6 +30,7 @@ cd shadowing && python3 -m http.server 8000
 | 採点・比較 | お手本の単語ごとに「言えた／言えなかった」を色分け表示 |
 | 練習設定 | 速度3段階、英文の表示／非表示／練習後に表示、和訳の切り替え |
 | 1日5分の習慣化 | 学習時間の計測、今日の達成リング、連続日数、1週間の記録 |
+| 通知の時刻設定 | Discord に「今日のシーン」を送る時刻とオン／オフをアプリから変更（管理者用） |
 | ふりかえり | シーン終了時に平均スコアと苦手フレーズ（70点未満）を表示 |
 
 音声認識が使えない環境では、自己評価（◎／○／△）で記録できます。学習記録はブラウザの localStorage に保存されます。
@@ -40,6 +41,7 @@ cd shadowing && python3 -m http.server 8000
 - `shadowing/app.js` … 動作（音声合成・音声認識・採点・記録）
 - `shadowing/data.js` … 会話データ（分野 `CATEGORIES` ごとにシーンを追加できます）
 - `tools/discord-notify.mjs` … Discord への通知・練習メニューの投稿
+- `tools/notify-due.mjs` … 設定した通知時刻になったかの判定
 - `.github/workflows/pages.yml` … アプリを GitHub Pages に公開
 - `.github/workflows/discord.yml` … 毎日の Discord 通知
 - `make_zip.sh` … 配布用 zip を作り直す
