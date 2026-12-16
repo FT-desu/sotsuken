@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>毎日5分の接客シャドーイング</title>
-  <meta name="claude:search" content="接客英語を学ぶシャドーイング練習アプリ。レストラン、コンビニ、ホテル、アパレル店、道案内の5分野・31シーンの短い会話を聞き、声に出して真似し、発話を採点する。1日5分の学習時間リング、連続日数、苦手フレーズのふりかえり、35の定番表現を集めるフレーズ図鑑、Discord 通知の時刻設定がある。英会話学習、音読、スピーキング練習ツール。">
+  <meta name="claude:search" content="接客英語を学ぶシャドーイング練習アプリ。レストラン、コンビニ、ホテル、アパレル店、道案内の5分野・31シーンの短い会話を聞き、声に出して真似し、発話を採点する。1日5分の学習時間リング、連続日数、苦手フレーズのふりかえり、35の定番表現を集めるフレーズ図鑑、Discord 通知の時刻設定、スマホのマイク設定を確かめるマイクのチェックがある。英会話学習、音読、スピーキング練習ツール。">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -53,6 +53,12 @@
       <p id="catInfo" class="cat-info"></p>
       <ul id="sceneList" class="scene-list"></ul>
 
+      <button id="micEntry" class="card phrase-entry mic-entry">
+        <span class="pe-icon" aria-hidden="true">🎙️</span>
+        <span class="pe-text"><b>マイクのチェック</b><small>声が拾われないときは、ここで設定を確認</small></span>
+        <span class="pe-go" aria-hidden="true">›</span>
+      </button>
+
       <details class="card howto">
         <summary>シャドーイングのやり方</summary>
         <ol>
@@ -67,7 +73,7 @@
           <li>スマホを口元に近づけ、少し大きめの声ではっきり話す。</li>
           <li>シャドーイングは <b>イヤホン</b> を使う（スピーカーの音と自分の声が混ざるのを防ぎます）。</li>
           <li>Discord や LINE の中で開いた画面でうまくいかないときは、Chrome（Android）／ Safari（iPhone）で開き直す。</li>
-          <li>話している間は、画面に聞き取った英語が表示されます。何も出ないときはマイクの許可を確認してください。</li>
+          <li>話している間は、画面に聞き取った英語が表示されます。何も出ないときは、上の「🎙️ マイクのチェック」で設定を確かめてください。</li>
         </ul>
         <p class="note">※ 発話チェックは音声認識（Chrome / Edge 推奨）を使います。使えない環境では自己評価で記録できます。シャドーイング時はイヤホンの使用がおすすめです。</p>
       </details>
@@ -139,6 +145,7 @@
       </div>
 
       <div id="status" class="status"></div>
+      <p class="mic-help" id="micHelp" hidden><a href="#mic-check">🎙️ マイクのチェックをする</a></p>
       <button id="speakBtn" class="primary big speak-btn" hidden>🎤 タップして話す</button>
 
       <div id="resultBox" class="card result" hidden>
@@ -186,6 +193,49 @@
       </div>
       <div id="bookList"></div>
       <p id="bookEmpty" class="note" hidden>条件に合うフレーズはありません。</p>
+    </section>
+
+    <!-- マイクのチェック -->
+    <section id="micView" class="view" hidden>
+      <div class="card">
+        <p class="label">マイクのチェック</p>
+        <p class="msg">上から順にボタンを押して、声を拾える状態か確かめよう。うまくいかない項目には、<b id="mcDevice">この端末</b>での直し方が表示されます。</p>
+      </div>
+      <ol class="mc-list">
+        <li class="card mc" id="mcSecure">
+          <div class="mc-head"><span class="mc-mark"></span><b>安全な接続（https）</b></div>
+          <p class="mc-msg"></p>
+        </li>
+        <li class="card mc" id="mcBrowser">
+          <div class="mc-head"><span class="mc-mark"></span><b>ブラウザの対応</b></div>
+          <p class="mc-msg"></p>
+        </li>
+        <li class="card mc" id="mcPerm">
+          <div class="mc-head"><span class="mc-mark"></span><b>マイクの許可</b></div>
+          <p class="mc-msg"></p>
+        </li>
+        <li class="card mc" id="mcLevel">
+          <div class="mc-head"><span class="mc-mark"></span><b>マイクに声が届くか</b></div>
+          <p class="mc-msg">ボタンを押して、5秒ほど何か話してください。</p>
+          <div class="meter" aria-hidden="true"><div class="meter-bar" id="mcMeter"></div></div>
+          <button id="mcLevelBtn" class="secondary">🎙️ 音の入力をテスト</button>
+        </li>
+        <li class="card mc" id="mcSr">
+          <div class="mc-head"><span class="mc-mark"></span><b>英語の聞き取り</b></div>
+          <p class="mc-msg">ボタンを押して「<b>Hello, welcome!</b>」と言ってください。</p>
+          <button id="mcSrBtn" class="secondary">🎤 聞き取りをテスト</button>
+        </li>
+        <li class="card mc" id="mcTts">
+          <div class="mc-head"><span class="mc-mark"></span><b>英語の読み上げ</b></div>
+          <p class="mc-msg">ボタンを押して、英語の音声が聞こえるか確かめてください。</p>
+          <button id="mcTtsBtn" class="secondary">🔊 読み上げをテスト</button>
+        </li>
+      </ol>
+      <div class="card mc-fix" id="mcFix" hidden>
+        <p class="label">直し方（<span id="mcFixDevice"></span>）</p>
+        <div id="mcFixBody"></div>
+        <p class="note">設定を変えたら、このページを再読み込みして、もう一度チェックしてください。</p>
+      </div>
     </section>
 
     <!-- 結果画面 -->

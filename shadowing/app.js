@@ -136,6 +136,11 @@
   let rec = null;
   let stopFn = null;
   let lastSrError = ""; // 直近の音声認識エラー（聞き取れなかったときに理由として表示）
+  const SR_WHY = {
+    "no-speech": "声が届かなかった", "audio-capture": "マイクが使えなかった", "network": "通信エラー",
+    "start-failed": "マイクを開始できなかった", "not-allowed": "マイクの使用が許可されていない",
+    "service-not-allowed": "音声認識が許可されていない",
+  };
 
   // 必ずクリック処理の中から（await を挟まずに）呼ぶこと
   //   onReady   … マイクが実際に音を拾い始めたとき（1回だけ）
@@ -298,7 +303,7 @@
   // ======================================================
   // 画面
   // ======================================================
-  const views = { home: $("homeView"), lesson: $("lessonView"), done: $("doneView"), phrases: $("phrasesView") };
+  const views = { home: $("homeView"), lesson: $("lessonView"), done: $("doneView"), phrases: $("phrasesView"), mic: $("micView") };
   let current = "home";
   function show(name) {
     current = name;
@@ -307,6 +312,7 @@
     $("headerTimer").hidden = name !== "lesson";
     if (name === "home") renderHome();
     if (name === "phrases") renderBook();
+    if (name === "mic") micCheckStart();
     window.scrollTo(0, 0);
   }
 
@@ -412,6 +418,7 @@
     $("resultBox").hidden = true;
     $("selfBox").hidden = true;
     $("newPhrase").hidden = true;
+    $("micHelp").hidden = true;
     document.querySelectorAll(".self-btns button").forEach((b) => b.classList.remove("chosen"));
     setStatus("");
     $("prevBtn").disabled = idx === 0;
@@ -450,6 +457,7 @@
     clearTimeout(timer);
     stopSpeaking();
     stopListening(true);
+    stopMeter();
     highlight(-1);
     $("lineCard").classList.remove("speaking");
     $("speakBtn").hidden = true;
@@ -562,10 +570,12 @@
     if (text === null) {
       setStatus(canListen() ? "" : "この環境では音声認識が使えないため、自己評価で記録しよう。");
       $("selfBox").hidden = false;
+      $("micHelp").hidden = false;
       return;
     }
     if (!text) {
-      const why = { "no-speech": "声が届かなかった", "audio-capture": "マイクが使えなかった", "network": "通信エラー", "start-failed": "マイクを開始できなかった" }[lastSrError];
+      const why = SR_WHY[lastSrError];
+      $("micHelp").hidden = false;
       setStatus((isPhone()
         ? "声が聞き取れませんでした。スマホを口に近づけて、「どうぞ」が出てから少し大きめの声で話してみよう。"
         : "声が聞き取れませんでした。もう一度やってみよう。") + (lastSrError ? `（理由：${why || lastSrError}）` : ""));
@@ -774,6 +784,290 @@
     card.scrollIntoView({ block: "nearest" });
   }
 
+  // ======================================================
+  // マイクのチェック（#mic-check）
+  //   ブラウザからは端末の「設定」アプリを直接は読めないため、
+  //   マイクまでの各段階を順に試し、だめだった項目にこの端末向けの直し方を出す。
+  // ======================================================
+  const UA = navigator.userAgent;
+  const DEV = (() => {
+    const ios = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+    const android = /Android/.test(UA);
+    const iosOther = ios && /CriOS|FxiOS|EdgiOS/.test(UA);
+    return {
+      ios, android, iosOther,
+      inApp: /Line\/|FBAN|FBAV|Instagram|Twitter|MicroMessenger|Discord/i.test(UA),
+      inArtifact: !!(window.claude && typeof window.claude.use === "function"),
+      label: ios ? (/CriOS/.test(UA) ? "iPhone の Chrome" : iosOther ? "iPhone のブラウザ" : "iPhone の Safari")
+        : android ? "Android のブラウザ" : "パソコン",
+    };
+  })();
+  const mcProblems = new Set();
+  function mcSet(id, state, msg) {
+    const el = $(id);
+    el.className = "card mc" + (state ? " mc-" + state : ""); // ok/ng は採点の色と名前がぶつかるので mc- を付ける
+    if (msg != null) el.querySelector(".mc-msg").innerHTML = msg;
+  }
+  function mcProblem(key, on = true) {
+    if (on) mcProblems.add(key); else mcProblems.delete(key);
+    renderMicFix();
+  }
+
+  // 直し方（機種・OS のバージョンでメニューの名前が少し違うことがある）
+  function fixHtml(key) {
+    const ol = (items) => `<ol>${items.map((x) => `<li>${x}</li>`).join("")}</ol>`;
+    switch (key) {
+      case "https":
+        return ["安全な接続で開く", "マイクは <b>https://</b> から始まるアドレスでしか使えません。GitHub Pages のアドレス（https://…github.io/…）で開いてください。"];
+      case "inapp":
+        return ["ブラウザで開き直す", "LINE などのアプリの中で開いています。画面の右上（または下）のメニューから<b>「ブラウザで開く」</b>（Safari／Chrome で開く）を選んでください。"];
+      case "nosr":
+        return ["英語の聞き取りに対応したブラウザで開く", DEV.ios
+          ? "iPhone では <b>Safari</b> で開いてください（Chrome など他のブラウザでは英語の聞き取りが使えないことがあります）。"
+          : DEV.android ? "<b>Chrome</b> で開いてください。" : "<b>Chrome</b> か <b>Edge</b> で開いてください（Firefox は対応していません）。"];
+      case "perm":
+        if (DEV.ios && /CriOS/.test(UA)) return ["マイクを許可する（iPhone の Chrome）", ol([
+          "ホーム画面の<b>「設定」</b>アプリを開く",
+          "<b>「アプリ」</b>→<b>「Chrome」</b>を開く（iOS 17 以前は「設定」の一覧から「Chrome」）",
+          "<b>「マイク」</b>をオンにする",
+        ]) + "※ iPhone では Safari の方が英語の聞き取りに対応しています。"];
+        if (DEV.ios) return ["マイクを許可する（iPhone の Safari）", ol([
+          "アドレスバーの<b>「ぁあ」</b>（または左端のアイコン）をタップ",
+          "<b>「Webサイトの設定」</b>→<b>「マイク」</b>を<b>「許可」</b>にする",
+        ]) + "それでも使えないとき：" + ol([
+          "ホーム画面の<b>「設定」</b>アプリ→<b>「アプリ」</b>→<b>「Safari」</b>を開く（iOS 17 以前は「設定」→「Safari」）",
+          "<b>「マイク」</b>を<b>「許可」</b>（または「確認」）にする",
+        ])];
+        if (DEV.android) return ["マイクを許可する（Android）", ol([
+          "アドレスバーの左にあるアイコン（鍵や調整のマーク）をタップ",
+          "<b>「権限」</b>（または「サイトの設定」）→<b>「マイク」</b>を<b>「許可」</b>にする",
+        ]) + "それでも使えないとき：" + ol([
+          "端末の<b>「設定」</b>→<b>「アプリ」</b>→<b>「Chrome」</b>→<b>「権限」</b>を開く",
+          "<b>「マイク」</b>を<b>「アプリの使用中のみ許可」</b>にする",
+        ])];
+        return ["マイクを許可する（パソコン）", ol([
+          "アドレスバーの左にある鍵のアイコンをクリックし、<b>マイク</b>を<b>「許可」</b>にする",
+          "Windows：「設定」→「プライバシーとセキュリティ」→「マイク」で、ブラウザのマイクをオン",
+          "Mac：「システム設定」→「プライバシーとセキュリティ」→「マイク」で、ブラウザをオン",
+        ])];
+      case "dictation":
+        return ["「音声入力」をオンにする（iPhone）", ol([
+          "ホーム画面の<b>「設定」</b>アプリ→<b>「一般」</b>→<b>「キーボード」</b>を開く",
+          "<b>「音声入力」</b>をオンにする",
+        ]) + "iPhone の Safari は、英語の聞き取りにこの機能を使います。"];
+      case "silent":
+        return ["マイクに声が届くようにする", `<ul>
+          <li>マイクの穴をケースや指でふさいでいないか確かめる</li>
+          <li>Bluetooth のイヤホンをつないでいると、イヤホンのマイクが使われます。イヤホンのマイクを口に近づけるか、外して試す</li>
+          <li>通話中や、録音・ビデオ通話のアプリがマイクを使っていないか確かめる</li>
+          <li>ブラウザを一度完全に閉じて、開き直す</li></ul>`];
+      case "nomic":
+        return ["マイクが見つからない", "イヤホンを抜き差しするか、端末を再起動してから試してください。"];
+      case "voice":
+        return ["英語の読み上げ音声を入れる", DEV.ios ? ol([
+          "<b>「設定」</b>アプリ→<b>「アクセシビリティ」</b>→<b>「読み上げコンテンツ」</b>→<b>「声」</b>を開く",
+          "<b>「英語」</b>から声を選んでダウンロードする",
+        ]) : DEV.android ? ol([
+          "端末の<b>「設定」</b>→<b>「システム」</b>→<b>「言語と入力」</b>→<b>「テキスト読み上げの出力」</b>を開く",
+          "Google のテキスト読み上げで、<b>英語</b>の音声データをインストールする",
+        ]) : "OS の設定で英語の読み上げ音声を追加してください。"];
+      case "artifact":
+        return ["GitHub Pages 版で確かめる", "Claude の Artifacts 版では、ブラウザのマイクを直接は使えません（Claude の音声入力を使います）。マイクの設定は GitHub Pages 版のアプリで確かめてください。"];
+      default:
+        return null;
+    }
+  }
+  function renderMicFix() {
+    const items = [...mcProblems].map(fixHtml).filter(Boolean);
+    $("mcFix").hidden = !items.length;
+    $("mcFixDevice").textContent = DEV.label;
+    $("mcFixBody").innerHTML = items.map(([t, h]) => `<h3>${t}</h3>${h}`).join("") +
+      '<p class="note">※ 機種や OS のバージョンによって、メニューの名前が少し違うことがあります。</p>';
+  }
+
+  // 画面を開いたときに、ボタンを押さなくても分かることを確かめる
+  async function micCheckStart() {
+    mcProblems.clear();
+    $("mcDevice").textContent = DEV.label;
+    ["mcLevel", "mcSr", "mcTts"].forEach((id) => mcSet(id, ""));
+    if (DEV.inArtifact) mcProblem("artifact");
+
+    if (window.isSecureContext) mcSet("mcSecure", "ok", "安全な接続で開いています。");
+    else { mcSet("mcSecure", "ng", "安全でない接続（http）で開いているため、マイクを使えません。"); mcProblem("https"); }
+
+    const srOk = !!sp.dict || !!SR;
+    if (DEV.inApp) {
+      mcSet("mcBrowser", "warn", "LINE などのアプリの中で開いています。うまく動かないときは、ブラウザで開き直してください。");
+      mcProblem("inapp");
+    } else if (srOk) mcSet("mcBrowser", "ok", `${DEV.label}は英語の聞き取りに対応しています。`);
+    else { mcSet("mcBrowser", "ng", "このブラウザは英語の聞き取りに対応していません。"); mcProblem("nosr"); }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      mcSet("mcPerm", "ng", "このブラウザではマイクを使えません。");
+      if (!DEV.inArtifact) mcProblem("nosr");
+    } else {
+      try {
+        const st = await navigator.permissions.query({ name: "microphone" });
+        const showPerm = () => {
+          if (st.state === "granted") { mcSet("mcPerm", "ok", "マイクの使用は許可されています。"); mcProblem("perm", false); }
+          else if (st.state === "denied") { mcSet("mcPerm", "ng", "マイクの使用がブロックされています。下の「直し方」を見て、許可してください。"); mcProblem("perm"); }
+          else mcSet("mcPerm", "warn", "まだ許可していません。下の「音の入力をテスト」を押し、出てきた画面で<b>「許可」</b>を選んでください。");
+        };
+        showPerm();
+        st.onchange = showPerm;
+      } catch (e) {
+        mcSet("mcPerm", "", "下の「音の入力をテスト」を押すと確かめられます。許可を求める画面が出たら<b>「許可」</b>を選んでください。");
+      }
+    }
+
+    // 読み上げの音声（声の一覧は少し遅れて読み込まれることがある）
+    setTimeout(() => {
+      if (current !== "mic") return;
+      loadVoices();
+      if (sp.tts || browserVoices.length) mcSet("mcTts", "", "英語の音声があります。ボタンを押して、聞こえるか確かめてください。");
+      else if (synth) { mcSet("mcTts", "warn", "英語の読み上げ音声が見つかりません。ボタンを押して試し、聞こえなければ下の直し方を見てください。"); mcProblem("voice"); }
+      else { mcSet("mcTts", "ng", "このブラウザは読み上げに対応していません。"); mcProblem("nosr"); }
+    }, 600);
+  }
+
+  // 音の入力テスト（5秒間、マイクの音の大きさをメーターで表示）
+  let meter = null; // { stream, ctx, raf }
+  function stopMeter() {
+    if (!meter) return;
+    cancelAnimationFrame(meter.raf);
+    meter.stream.getTracks().forEach((t) => t.stop());
+    if (meter.ctx) meter.ctx.close().catch(() => {});
+    meter = null;
+    $("mcMeter").style.width = "0";
+    $("mcLevelBtn").disabled = false;
+  }
+  $("mcLevelBtn").onclick = async () => {
+    cancelAll();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      mcSet("mcLevel", "ng", "このブラウザではマイクを使えません。"); return;
+    }
+    $("mcLevelBtn").disabled = true;
+    mcSet("mcLevel", "run", "マイクを準備しています…（許可を求められたら「許可」を選んでください）");
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      $("mcLevelBtn").disabled = false;
+      if (DEV.inArtifact) { mcSet("mcLevel", "ng", "Artifacts 版ではこのテストは使えません。"); return; }
+      if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) {
+        mcSet("mcLevel", "ng", "マイクの使用が許可されていません。");
+        mcSet("mcPerm", "ng", "マイクの使用がブロックされています。下の「直し方」を見て、許可してください。");
+        mcProblem("perm");
+      } else if (e && e.name === "NotFoundError") {
+        mcSet("mcLevel", "ng", "マイクが見つかりません。"); mcProblem("nomic");
+      } else {
+        mcSet("mcLevel", "ng", `マイクを開けませんでした（${escapeHtml((e && e.name) || "不明なエラー")}）。ほかのアプリがマイクを使っていないか確かめてください。`);
+        mcProblem("silent");
+      }
+      return;
+    }
+    // ここまで来れば許可されている。音声認識を「使えない」と判断していたら取り消す
+    sp.srBroken = false;
+    mcSet("mcPerm", "ok", "マイクの使用は許可されています。");
+    mcProblem("perm", false);
+    meter = { stream, ctx: null, raf: 0 };
+    let peak = 0;
+    const end = Date.now() + 5000;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AC();
+      meter.ctx = ctx;
+      if (ctx.resume) await ctx.resume();
+      const an = ctx.createAnalyser();
+      an.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Uint8Array(an.fftSize);
+      const tick = () => {
+        if (!meter) return;
+        an.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+        const level = Math.min(1, Math.sqrt(sum / buf.length) * 8);
+        peak = Math.max(peak, level);
+        $("mcMeter").style.width = `${Math.round(level * 100)}%`;
+        const left = Math.ceil((end - Date.now()) / 1000);
+        if (left > 0) {
+          $("mcLevel").querySelector(".mc-msg").textContent = `何か話してください…（あと ${left} 秒）`;
+          meter.raf = requestAnimationFrame(tick);
+          return;
+        }
+        stopMeter();
+        if (peak >= 0.15) { mcSet("mcLevel", "ok", "マイクに声が届いています。"); mcProblem("silent", false); }
+        else { mcSet("mcLevel", "ng", "マイクに音がほとんど届いていません。"); mcProblem("silent"); }
+      };
+      tick();
+    } catch (e) {
+      // 音量は測れないが、マイクは開けた
+      stopMeter();
+      mcSet("mcLevel", "ok", "マイクは使えます（このブラウザでは音の大きさは表示できません）。");
+    }
+  };
+
+  // 英語の聞き取りテスト
+  const MC_PHRASE = "Hello, welcome!";
+  $("mcSrBtn").onclick = () => {
+    cancelAll();
+    const my = run;
+    sp.srBroken = false; // 設定を直した後のために、もう一度試す
+    mcSet("mcSr", "run", "マイクの準備中…");
+    const ok = startListening({
+      continuous: false,
+      onReady: () => { if (my === run) mcSet("mcSr", "run", `どうぞ「<b>${MC_PHRASE}</b>」と言ってください。`); },
+      onText: (t) => { if (my === run) mcSet("mcSr", "run", "🎤 " + escapeHtml(t)); },
+      keepAlive: (heard) => my === run && !heard,
+      onDone: (t) => {
+        if (my !== run) return;
+        clearTimeout(timer);
+        if (t === null || (!t && /not-allowed/.test(lastSrError))) {
+          const svc = lastSrError === "service-not-allowed";
+          mcSet("mcSr", "ng", svc && DEV.ios
+            ? "音声認識が許可されていません。iPhone の「音声入力」がオフになっている可能性があります。"
+            : "マイクの使用が許可されていません。");
+          mcProblem(svc && DEV.ios ? "dictation" : "perm");
+          return;
+        }
+        if (!t) {
+          mcSet("mcSr", "ng", `聞き取れませんでした${lastSrError ? `（理由：${SR_WHY[lastSrError] || escapeHtml(lastSrError)}）` : ""}。`);
+          mcProblem("silent");
+          return;
+        }
+        const r = compare(MC_PHRASE, t);
+        if (r.score >= 50) {
+          mcSet("mcSr", "ok", `聞き取れました：「${escapeHtml(t)}」`);
+          ["silent", "dictation"].forEach((k) => mcProblem(k, false));
+        } else {
+          mcSet("mcSr", "warn", `声は届いていますが、違う言葉に聞こえました：「${escapeHtml(t)}」。スマホを口に近づけて、はっきり言ってみてください。`);
+        }
+      },
+    });
+    if (!ok) {
+      mcSet("mcSr", "ng", "このブラウザは英語の聞き取りに対応していません。");
+      mcProblem("nosr");
+      return;
+    }
+    timer = setTimeout(() => { if (my === run) stopListening(); }, 12000);
+  };
+
+  // 読み上げテスト
+  $("mcTtsBtn").onclick = () => {
+    cancelAll();
+    const my = run;
+    mcSet("mcTts", "run", "再生中…");
+    speak({ en: "Hello, welcome! This is a sound test.", role: "staff" }, {
+      onEnd: () => {
+        if (my !== run) return;
+        if (sp.tts || browserVoices.length) mcSet("mcTts", "ok", "再生しました。聞こえなかったときは、音量・消音モード・イヤホンの接続を確かめてください。");
+        else mcSet("mcTts", "warn", "再生しましたが、英語の読み上げ音声が見つかりません。英語に聞こえなかったときは、下の直し方を見てください。");
+      },
+    });
+  };
+  $("micEntry").onclick = () => { location.hash = "mic-check"; };
+
   // ---------- 学習時間の計測（レッスン画面を開いている間） ----------
   setInterval(() => {
     if ((current !== "lesson" && current !== "phrases") || document.visibilityState !== "visible") return;
@@ -940,6 +1234,7 @@
     const h = decodeURIComponent(location.hash.slice(1));
     if (h === "today") { startLesson(recommendScene()); return; }
     if (h === "phrases") { if (current !== "phrases") { cancelAll(); show("phrases"); } return; }
+    if (h === "mic-check") { if (current !== "mic") { cancelAll(); show("mic"); } return; }
     const sc = SCENES.find((s) => s.id === h);
     if (sc) {
       if (current === "home" || !scene || scene.id !== sc.id) { cancelAll(); startLesson(sc); }

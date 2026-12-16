@@ -258,3 +258,31 @@ button:disabled { opacity: .45; cursor: default; }
   margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft);
   color: var(--accent); font-weight: 700;
 }
+
+/* マイクのチェック */
+.mic-entry { margin-top: 24px; border-color: var(--line); }
+.mic-help { text-align: center; margin: -4px 0 8px; }
+.mic-help a { color: var(--accent); font-weight: 700; }
+.mc-list { list-style: none; padding: 0; margin: 0; }
+.mc-head { display: flex; align-items: center; gap: 10px; }
+.mc-mark {
+  flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--line); color: #fff; font-weight: 800; font-size: .9rem;
+}
+.mc-mark::after { content: "?"; }
+.mc.mc-ok .mc-mark { background: var(--ok); }
+.mc.mc-ok .mc-mark::after { content: "✓"; }
+.mc.mc-ng .mc-mark { background: var(--ng); }
+.mc.mc-ng .mc-mark::after { content: "✕"; }
+.mc.mc-warn .mc-mark { background: var(--warn); }
+.mc.mc-warn .mc-mark::after { content: "!"; }
+.mc.mc-run .mc-mark { background: var(--accent); }
+.mc.mc-run .mc-mark::after { content: "…"; }
+.mc-msg { margin: 8px 0 0; font-size: .92rem; }
+.mc button { margin-top: 10px; min-height: 44px; width: 100%; }
+.meter { height: 14px; background: var(--line); border-radius: 7px; overflow: hidden; margin-top: 10px; }
+.meter-bar { height: 100%; width: 0; background: var(--ok); transition: width .08s linear; }
+.mc-fix { border-color: var(--warn); }
+.mc-fix ol, .mc-fix ul { padding-left: 1.3em; margin: 6px 0; }
+.mc-fix li { margin: 4px 0; }
+.mc-fix h3 { font-size: .95rem; margin: 12px 0 4px; }
